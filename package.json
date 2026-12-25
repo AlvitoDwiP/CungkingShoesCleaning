@@ -1,0 +1,22 @@
+{
+  "name": "cungking-kasir-v2",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "esbuild tests/backend.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.test-out.mjs && node --test .test-out.mjs; EXIT=$?; rm -f .test-out.mjs; exit $EXIT"
+  },
+  "dependencies": {
+    "firebase": "^11.0.0",
+    "gsap": "^3.15.1",
+    "lenis": "^1.3.32",
+    "motion": "^15.0.3"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  }
+}

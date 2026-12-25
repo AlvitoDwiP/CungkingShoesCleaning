@@ -1,0 +1,407 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model (Cungking.Shoescleaning – Kasir v2)
+    // ===============================================================
+    //
+    // Collection: orders
+    // Document ID: {orderId}
+    // Fields:
+    //   - nama: string (required, 1..120 chars)
+    //   - harga: number (required, >= 0)
+    //   - status: string (required, in ['Masuk', 'Dicuci', 'Selesai', 'Diambil', 'Dibatalkan'])
+    //   - items: list (required, 1..50 items)
+    //   - payments: list (required, 0..50 items)
+    //   - id, kode, wa, alamat, sepatu, layanan, cat, masuk: string (optional, bounded)
+    //   - drop_point: string (optional, <= 100 chars)
+    //   - deadline: string (optional, <= 20 chars)
+    //   - keluar, cancelled_at, updated_at, customer_token: string | timestamp | null (optional, bounded)
+    //   - nota_downloaded: bool (optional)
+    //   Note: When status == 'Diambil', harga and payments must exist. Exact sum(payments) >= harga
+    //   cannot be looped in Firestore CEL without a denormalized total_paid field; enforce payment
+    //   completeness in the client / Cloud Function.
+    //
+    // Collection: counters
+    // Document ID: {counterId}
+    // Fields:
+    //   - seq: int (required, >= 1)
+    //   - updated_at: string | timestamp (optional)
+    //
+    // Collection: services
+    // Document ID: {serviceId}
+    // Fields:
+    //   - nama: string (required, 1..100 chars)
+    //   - harga: number (required, >= 0)
+    //   - aktif: bool (required)
+    //   - urutan: int (required, >= 0)
+    //   - estimasi_hari: number (optional, 1..60)
+    //   - id, updated_at: string | timestamp (optional, bounded)
+    //
+    // Collection: drop_points
+    // Document ID: {dropPointId}
+    // Fields:
+    //   - nama: string (required, 1..100 chars)
+    //   - alamat: string (optional, <= 200 chars)
+    //   - aktif: bool (required)
+    //   - urutan: int (required, >= 0)
+    //   - id, updated_at: string | timestamp (optional, bounded)
+    //
+    // Collection: expenses
+    // Document ID: {expenseId}
+    // Fields:
+    //   - tanggal: string (required, 10 chars, YYYY-MM-DD)
+    //   - keterangan: string (required, 1..200 chars)
+    //   - kategori: string (required, 0..60 chars)
+    //   - jumlah: number (required, > 0)
+    //   - id, created_at: string | timestamp (optional, created_at immutable on update)
+    //
+    // Collection: payroll
+    // Document ID: {periodKey}
+    // Fields:
+    //   - key: string (required, 1..64 chars)
+    //   - f: bool (required)
+    //   - a: bool (required)
+    //   - emp: map (optional, <= 100 entries, employeeId -> bool payout status)
+    //   - updated_at: string | timestamp (optional)
+    //
+    // Collection: employees
+    // Document ID: {employeeId}
+    // Fields:
+    //   - nama: string (required, 1..100 chars)
+    //   - posisi: string (optional, <= 60 chars)
+    //   - tipe_gaji: string (required, in ['tetap', 'persen', 'kombinasi'])
+    //   - gaji_tetap: number (required, >= 0)
+    //   - gaji_persen: number (required, 0..100)
+    //   - aktif: bool (required)
+    //   - id, updated_at: string | timestamp (optional, bounded)
+    //
+    // Collection: settings
+    // Document ID: {settingId}
+    // Fields:
+    //   - per_sd: int (required, 1..28)
+    //   - per_ed: int (required, 1..28)
+    //   - bagi_bahan: number (required, 0..100)
+    //   - bagi_tk: number (required, 0..100)
+    //   - bagi_f: number (required, 0..100)
+    //   - bagi_basis: string (required, in ['terima', 'nilai'])
+    //   - expense_mode: string (required, in ['after_hpp', 'replace_bahan'])
+    //   - id, rekening_bca, rekening_seabank, rekening_info, updated_at: optional, bounded
+    //   - wa_admin: string (optional, <= 30 chars)
+    //   - nota_title, nota_greeting, nota_qris_label, nota_footer_title, nota_footer_sub,
+    //     nota_tagline, nota_ig, nota_note, nota_bg_1, nota_bg_2, nota_bg_3,
+    //     nota_logo, nota_qris_img: string (optional, bounded)
+    //   - nota_show_kode: bool (optional)
+    //   - nota_theme: string (optional, in ['teal', 'mono', 'light', 'custom'])
+    //   - nota_accounts: list (optional, <= 10 items)
+    //   - nota_socials: list (optional, <= 10 items)
+    //
+    // Collection: public
+    // Document ID: {docId} (specifically `catalog`)
+    // Fields:
+    //   - services: list (required, <= 100 items) - non-sensitive active service names/prices/estimasi
+    //   - dropPoints: list (required, <= 100 items) - non-sensitive active drop point names
+    //   - wa_admin: string (required, <= 30 chars) - admin WhatsApp contact number
+    //   - rekening_accounts: list (required, <= 10 items) - bank account display info
+    //   - qris_img: string (required, <= 250000 chars) - QRIS image data URL
+    //   - qris_label: string (required, <= 120 chars) - QRIS display label
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      // IMPORTANT: Replace these placeholder emails with the actual Firebase Auth
+      // email addresses of the store owners before deploying to production.
+      // Public sign-up is disabled and owner accounts are created manually in
+      // Firebase Console (where email_verified defaults to false), so access is
+      // controlled by explicitly whitelisting owner emails.
+      let ownerEmails = [
+        'fajrin@example.com',
+        'ayong@example.com'
+      ];
+      return isAuthenticated() &&
+             request.auth.token.email in ownerEmails;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNullableString(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalTimestampOrString(data, field) {
+      return !(field in data) ||
+             data[field] is timestamp ||
+             (data[field] is string && data[field].size() <= 64);
+    }
+
+    // ===============================================================
+    // Domain Validators (Called on BOTH create and update)
+    // ===============================================================
+
+    function isValidOrder(data) {
+      let allowedFields = [
+        'id', 'kode', 'nama', 'wa', 'alamat', 'items', 'sepatu', 'layanan',
+        'harga', 'cat', 'status', 'masuk', 'deadline', 'keluar', 'cancelled_at',
+        'payments', 'updated_at', 'customer_token', 'nota_downloaded', 'drop_point'
+      ];
+      let validStatuses = ['Masuk', 'Dicuci', 'Selesai', 'Diambil', 'Dibatalkan'];
+      return hasRequiredFields(data, ['nama', 'harga', 'status', 'items', 'payments']) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isValidString(data.nama, 1, 120) &&
+             data.harga is number && data.harga >= 0 &&
+             data.status in validStatuses &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+             data.payments is list && data.payments.size() <= 50 &&
+             (data.status != 'Diambil' || (data.harga is number && data.payments is list)) &&
+             isValidOptionalString(data, 'id', 100) &&
+             isValidOptionalString(data, 'kode', 40) &&
+             isValidOptionalString(data, 'wa', 30) &&
+             isValidOptionalString(data, 'alamat', 300) &&
+             isValidOptionalString(data, 'sepatu', 200) &&
+             isValidOptionalString(data, 'layanan', 200) &&
+             isValidOptionalString(data, 'cat', 500) &&
+             isValidOptionalString(data, 'masuk', 64) &&
+             isValidOptionalString(data, 'deadline', 20) &&
+             isValidOptionalNullableString(data, 'keluar', 64) &&
+             isValidOptionalNullableString(data, 'cancelled_at', 64) &&
+             isValidOptionalTimestampOrString(data, 'updated_at') &&
+             isValidOptionalString(data, 'customer_token', 128) &&
+             (!('nota_downloaded' in data) || data.nota_downloaded is bool) &&
+             isValidOptionalString(data, 'drop_point', 100);
+    }
+
+    function isValidCounter(data) {
+      return hasRequiredFields(data, ['seq']) &&
+             hasOnlyAllowedFields(data, ['seq', 'updated_at']) &&
+             data.seq is int && data.seq >= 1 &&
+             isValidOptionalTimestampOrString(data, 'updated_at');
+    }
+
+    function isValidService(data) {
+      return hasRequiredFields(data, ['nama', 'harga', 'aktif', 'urutan']) &&
+             hasOnlyAllowedFields(data, ['id', 'nama', 'harga', 'aktif', 'urutan', 'estimasi_hari', 'updated_at']) &&
+             isValidString(data.nama, 1, 100) &&
+             data.harga is number && data.harga >= 0 &&
+             data.aktif is bool &&
+             data.urutan is int && data.urutan >= 0 &&
+             (!('estimasi_hari' in data) ||
+              (data.estimasi_hari is number && data.estimasi_hari >= 1 && data.estimasi_hari <= 60)) &&
+             isValidOptionalString(data, 'id', 100) &&
+             isValidOptionalTimestampOrString(data, 'updated_at');
+    }
+
+    function isValidDropPoint(data) {
+      return hasRequiredFields(data, ['nama', 'aktif', 'urutan']) &&
+             hasOnlyAllowedFields(data, ['id', 'nama', 'alamat', 'aktif', 'urutan', 'updated_at']) &&
+             isValidString(data.nama, 1, 100) &&
+             isValidOptionalString(data, 'alamat', 200) &&
+             data.aktif is bool &&
+             data.urutan is int && data.urutan >= 0 &&
+             isValidOptionalString(data, 'id', 100) &&
+             isValidOptionalTimestampOrString(data, 'updated_at');
+    }
+
+    function isValidExpense(data) {
+      return hasRequiredFields(data, ['tanggal', 'keterangan', 'kategori', 'jumlah']) &&
+             hasOnlyAllowedFields(data, ['id', 'tanggal', 'keterangan', 'kategori', 'jumlah', 'created_at']) &&
+             data.tanggal is string && data.tanggal.size() == 10 &&
+             data.tanggal.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             isValidString(data.keterangan, 1, 200) &&
+             isValidString(data.kategori, 0, 60) &&
+             data.jumlah is number && data.jumlah > 0 &&
+             isValidOptionalString(data, 'id', 100) &&
+             isValidOptionalTimestampOrString(data, 'created_at');
+    }
+
+    function isValidPayroll(data) {
+      return hasRequiredFields(data, ['key', 'f', 'a']) &&
+             hasOnlyAllowedFields(data, ['key', 'f', 'a', 'emp', 'updated_at']) &&
+             isValidString(data.key, 1, 64) &&
+             data.f is bool &&
+             data.a is bool &&
+             (!('emp' in data) || (data.emp is map && data.emp.size() <= 100)) &&
+             isValidOptionalTimestampOrString(data, 'updated_at');
+    }
+
+    function isValidEmployee(data) {
+      return hasRequiredFields(data, ['nama', 'tipe_gaji', 'gaji_tetap', 'gaji_persen', 'aktif']) &&
+             hasOnlyAllowedFields(data, [
+               'id', 'nama', 'posisi', 'tipe_gaji',
+               'gaji_tetap', 'gaji_persen', 'aktif', 'updated_at'
+             ]) &&
+             isValidString(data.nama, 1, 100) &&
+             isValidOptionalString(data, 'posisi', 60) &&
+             data.tipe_gaji in ['tetap', 'persen', 'kombinasi'] &&
+             data.gaji_tetap is number && data.gaji_tetap >= 0 &&
+             data.gaji_persen is number && data.gaji_persen >= 0 && data.gaji_persen <= 100 &&
+             data.aktif is bool &&
+             isValidOptionalString(data, 'id', 100) &&
+             isValidOptionalTimestampOrString(data, 'updated_at');
+    }
+
+    function isValidSettings(data) {
+      let allowedFields = [
+        'id', 'per_sd', 'per_ed', 'bagi_bahan', 'bagi_tk', 'bagi_f',
+        'bagi_basis', 'expense_mode', 'rekening_bca', 'rekening_seabank',
+        'rekening_info', 'updated_at',
+        'nota_title', 'nota_greeting', 'nota_qris_label', 'nota_footer_title',
+        'nota_footer_sub', 'nota_tagline', 'nota_ig', 'nota_note',
+        'nota_show_kode', 'nota_theme', 'nota_bg_1', 'nota_bg_2', 'nota_bg_3',
+        'nota_logo', 'nota_qris_img', 'nota_accounts', 'nota_socials', 'wa_admin'
+      ];
+      return hasRequiredFields(data, [
+               'per_sd', 'per_ed', 'bagi_bahan', 'bagi_tk', 'bagi_f',
+               'bagi_basis', 'expense_mode'
+             ]) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             data.per_sd is int && data.per_sd >= 1 && data.per_sd <= 28 &&
+             data.per_ed is int && data.per_ed >= 1 && data.per_ed <= 28 &&
+             data.bagi_bahan is number && data.bagi_bahan >= 0 && data.bagi_bahan <= 100 &&
+             data.bagi_tk is number && data.bagi_tk >= 0 && data.bagi_tk <= 100 &&
+             data.bagi_f is number && data.bagi_f >= 0 && data.bagi_f <= 100 &&
+             data.bagi_basis in ['terima', 'nilai'] &&
+             data.expense_mode in ['after_hpp', 'replace_bahan'] &&
+             isValidOptionalString(data, 'id', 100) &&
+             isValidOptionalString(data, 'rekening_bca', 120) &&
+             isValidOptionalString(data, 'rekening_seabank', 120) &&
+             isValidOptionalString(data, 'rekening_info', 200) &&
+             isValidOptionalString(data, 'wa_admin', 30) &&
+             isValidOptionalTimestampOrString(data, 'updated_at') &&
+             isValidOptionalString(data, 'nota_title', 80) &&
+             isValidOptionalString(data, 'nota_greeting', 40) &&
+             isValidOptionalString(data, 'nota_qris_label', 120) &&
+             isValidOptionalString(data, 'nota_footer_title', 100) &&
+             isValidOptionalString(data, 'nota_footer_sub', 120) &&
+             isValidOptionalString(data, 'nota_tagline', 120) &&
+             isValidOptionalString(data, 'nota_ig', 80) &&
+             isValidOptionalString(data, 'nota_note', 300) &&
+             (!('nota_show_kode' in data) || data.nota_show_kode is bool) &&
+             (!('nota_theme' in data) ||
+              (data.nota_theme is string && data.nota_theme in ['teal', 'mono', 'light', 'custom'])) &&
+             isValidOptionalString(data, 'nota_bg_1', 20) &&
+             isValidOptionalString(data, 'nota_bg_2', 20) &&
+             isValidOptionalString(data, 'nota_bg_3', 20) &&
+             isValidOptionalString(data, 'nota_logo', 250000) &&
+             isValidOptionalString(data, 'nota_qris_img', 250000) &&
+             (!('nota_accounts' in data) || (data.nota_accounts is list && data.nota_accounts.size() <= 10)) &&
+             (!('nota_socials' in data) || (data.nota_socials is list && data.nota_socials.size() <= 10));
+    }
+
+    function isValidPublicCatalog(data) {
+      return hasRequiredFields(data, [
+               'services', 'dropPoints', 'wa_admin',
+               'rekening_accounts', 'qris_img', 'qris_label'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'services', 'dropPoints', 'wa_admin',
+               'rekening_accounts', 'qris_img', 'qris_label'
+             ]) &&
+             data.services is list && data.services.size() <= 100 &&
+             data.dropPoints is list && data.dropPoints.size() <= 100 &&
+             data.wa_admin is string && data.wa_admin.size() <= 30 &&
+             data.rekening_accounts is list && data.rekening_accounts.size() <= 10 &&
+             data.qris_img is string && data.qris_img.size() <= 250000 &&
+             data.qris_label is string && data.qris_label.size() <= 120;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /orders/{orderId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidOrder(request.resource.data);
+      allow update: if isOwner() && isValidOrder(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /counters/{counterId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidCounter(request.resource.data);
+      allow update: if isOwner() && isValidCounter(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /services/{serviceId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidService(request.resource.data);
+      allow update: if isOwner() && isValidService(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /drop_points/{dropPointId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidDropPoint(request.resource.data);
+      allow update: if isOwner() && isValidDropPoint(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidExpense(request.resource.data);
+      allow update: if isOwner() &&
+                       isValidExpense(request.resource.data) &&
+                       (!('created_at' in resource.data) ||
+                        request.resource.data.created_at == resource.data.created_at);
+      allow delete: if isOwner();
+    }
+
+    match /payroll/{periodKey} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidPayroll(request.resource.data);
+      allow update: if isOwner() && isValidPayroll(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /employees/{employeeId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidEmployee(request.resource.data);
+      allow update: if isOwner() && isValidEmployee(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /settings/{settingId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidSettings(request.resource.data);
+      allow update: if isOwner() && isValidSettings(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /public/{docId} {
+      allow read: if true;
+      allow create: if isOwner() && isValidPublicCatalog(request.resource.data);
+      allow update: if isOwner() && isValidPublicCatalog(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

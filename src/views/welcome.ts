@@ -1,0 +1,309 @@
+import { getPublicCatalog } from "../store";
+import { icons } from "../ui/icons";
+import { esc, rp } from "../utils/format";
+import {
+  initWelcomeAnimations,
+  scrollToWelcomeSection,
+  scrollToWelcomeTop,
+} from "../utils/welcome-motion";
+
+let showAllServices = false;
+
+function serviceTag(nama: string, est: number): string {
+  const n = nama.toLowerCase();
+  if (n.includes("fast")) return `KILAT · ${est} HARI`;
+  if (n.includes("repaint")) return `RESTORASI · ${est} HARI`;
+  if (n.includes("unyellow")) return `PERAWATAN · ${est} HARI`;
+  if (n.includes("reglue")) return `REPARASI · ${est} HARI`;
+  return `ANDALAN · ${est} HARI`;
+}
+
+function serviceDesc(nama: string): string {
+  const n = nama.toLowerCase();
+  if (n.includes("fast")) return "Cuci cepat bagian luar dan midsole, siap pakai lagi.";
+  if (n.includes("deep")) return "Bersih menyeluruh dari luar, dalam, tali, sampai insole.";
+  if (n.includes("unyellow")) return "Hilangkan noda kuning di midsole biar cerah lagi.";
+  if (n.includes("repaint")) return "Cat ulang warna pudar pakai cat khusus sepatu.";
+  if (n.includes("reglue")) return "Lem ulang sol yang lepas supaya rekat kuat lagi.";
+  return "Perawatan khusus menyesuaikan bahan sepatu.";
+}
+
+export function renderWelcome(): string {
+  const cat = getPublicCatalog();
+  const darkNow =
+    typeof document !== "undefined" &&
+    document.documentElement.dataset.theme === "dark";
+  const topServices = cat.services.slice(0, 4);
+
+  return `
+    <div class="shell welcome-shell" id="top">
+      <div class="welcome-scroll-bar" id="w-scroll-bar" aria-hidden="true"></div>
+
+      <header class="topbar welcome-topbar welcome-topbar-clean">
+        <div class="tb-left" id="btn-logo-admin" role="button" tabindex="0" title="Masuk Admin">
+          <img class="brand-ic" src="/icons/logo-icon.png" alt="Cungking.Shoescleaning">
+          <div class="brand-name">
+            <strong>cungkingShoesCleaning</strong>
+            <span>Shoe Care Studio</span>
+          </div>
+        </div>
+
+        <div class="tb-right">
+          <button class="icon-circle" id="btn-theme-welcome" type="button" aria-label="Ganti tema">
+            ${darkNow ? icons.sun() : icons.moon()}
+          </button>
+        </div>
+      </header>
+
+      <section class="welcome-hero-band">
+        <div class="welcome-container">
+          <div class="welcome-hero-grid">
+            <div class="welcome-hero-copy">
+              <div class="welcome-eyebrow ws-anim-in" style="--d:0ms">— CLEAN &amp; CARE YOUR FAV SHOES</div>
+              <h1 class="welcome-hero-h1 ws-anim-in" style="--d:70ms">
+                <span>Detail</span>
+                <strong>PRESISI,</strong>
+                <span>tampil</span>
+                <strong class="lime-mark">PERCAYA</strong>
+                <strong class="lime-mark">DIRI.</strong>
+              </h1>
+              <div class="welcome-hero-tags ws-anim-in" style="--d:140ms">
+                ${cat.services
+                  .slice(0, 5)
+                  .map((s) => `<span>${esc(s.nama.toUpperCase())}</span>`)
+                  .join('<span class="dot">·</span>')}
+              </div>
+              <div class="welcome-hero-actions ws-anim-in" style="--d:210ms">
+                <button class="btn" id="w-hero-booking" type="button">PESAN SEKARANG</button>
+                <a class="welcome-ghost-link" href="#layanan-kami">LIHAT LAYANAN ${icons.arrowUpRight()}</a>
+              </div>
+            </div>
+
+            <div class="welcome-showcase ws-anim-in" id="ws-showcase" style="--d:160ms" aria-hidden="true">
+              <div class="ws-card ws-back-1"></div>
+              <div class="ws-card ws-back-2"></div>
+              <div class="ws-card ws-front">
+                <img class="ws-showcase-img" src="/icons/welcome-showcase.jpg" alt="Cungking.Shoescleaning">
+                <div class="ws-front-foot">
+                  <span class="soft-chip dark-ink">ESTIMASI JELAS</span>
+                  <span class="mono" style="font-size:12px;color:#111315;font-weight:700">Mulai ${
+                    topServices[0] && topServices[0].harga > 0
+                      ? rp(topServices[0].harga)
+                      : "Rp35.000"
+                  }</span>
+                </div>
+              </div>
+              <div class="ws-float-badge">
+                <b>AT LEAST.</b>
+                <span>KEEP IT CLEAN</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="welcome-stats-strip">
+            <div class="ws-stat ws-reveal">
+              <strong>1 HARI</strong>
+              <span>Fast Clean Siap Pakai</span>
+            </div>
+            <div class="ws-stat ws-reveal">
+              <strong>${cat.dropPoints.length || 3} MITRA</strong>
+              <span>Titik Drop Resmi</span>
+            </div>
+            <div class="ws-stat ws-reveal">
+              <strong>${cat.services.length}</strong>
+              <span>Pilihan Treatment</span>
+            </div>
+            <div class="ws-stat ws-reveal">
+              <strong>WA &amp; NOTA</strong>
+              <span>Konfirmasi Cepat + Nota PNG</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="layanan-kami" class="welcome-section">
+        <div class="welcome-container">
+          <div class="welcome-sec-head">
+            <div>
+              <div class="welcome-eyebrow">LAYANAN KAMI</div>
+              <h2 class="welcome-sec-title">LAYANAN KAMI</h2>
+            </div>
+            <button type="button" class="welcome-ghost-link" id="w-toggle-all-svcs" style="background:none;border:0;padding:0;cursor:pointer">
+              ${showAllServices ? "RINGKAS ↑" : "LIHAT LENGKAP →"}
+            </button>
+          </div>
+
+          <div class="welcome-services-wrap ${showAllServices ? "expanded" : ""}">
+            <button class="ws-nav-btn ws-prev" id="ws-prev" type="button" aria-label="Geser layanan ke kiri">‹</button>
+            <div class="welcome-services-grid ${showAllServices ? "grid-4col" : ""}" id="ws-track">
+              ${cat.services
+                .map(
+                  (s) => `
+                <article class="ws-service-card" data-pick-svc="${esc(s.nama)}">
+                  <div class="ws-svc-visual">
+                    <span class="ws-svc-price mono">${s.harga > 0 ? rp(s.harga) : "Khusus"}</span>
+                    <img src="/icons/welcome-showcase.jpg" alt="${esc(s.nama)}">
+                  </div>
+                  <div class="ws-svc-tag">${serviceTag(s.nama, s.estimasi_hari)}</div>
+                  <h3 class="ws-svc-name">${esc(s.nama.toUpperCase())}</h3>
+                  <p class="ws-svc-desc">${serviceDesc(s.nama)}</p>
+                </article>
+              `
+                )
+                .join("")}
+            </div>
+            <button class="ws-nav-btn ws-next" id="ws-next" type="button" aria-label="Geser layanan ke kanan">›</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="titik-drop" class="welcome-section welcome-drop-band" style="padding-bottom:64px">
+        <div class="welcome-container">
+          <div class="welcome-sec-head ws-reveal">
+            <div>
+              <div class="welcome-eyebrow">TITIK PENITIPAN MITRA</div>
+              <h2 class="welcome-sec-title">DROP SEPATU</h2>
+            </div>
+            <span class="muted">Titip di mitra terdekat</span>
+          </div>
+          <div class="welcome-drop-grid">
+            ${cat.dropPoints
+              .map((d, idx) => {
+                const nm = d.nama.toLowerCase();
+                const imgSrc = nm.includes("coffee")
+                  ? "/icons/drop-coffeeshop.jpg"
+                  : nm.includes("gym")
+                  ? "/icons/drop-gym.jpg"
+                  : nm.includes("barber")
+                  ? "/icons/drop-barbershop.jpg"
+                  : "/icons/welcome-showcase.jpg";
+                return `
+              <div class="ws-drop-card ws-reveal" data-pick-drop="${esc(d.nama)}" role="button" tabindex="0">
+                <div class="ws-drop-img-wrap">
+                  <img src="${imgSrc}" alt="${esc(d.nama)}">
+                </div>
+                <span class="mono" style="font-size:12px;color:var(--ink-muted)">0${idx + 1}</span>
+                <strong>${esc(d.nama.toUpperCase())}</strong>
+                <span class="muted" style="font-size:12px">${esc(d.alamat || "Lokasi mitra aktif")}</span>
+              </div>
+            `;
+              })
+              .join("")}
+          </div>
+        </div>
+      </section>
+
+      <!-- Floating buttons shown when scrolled -->
+      <div class="welcome-fab-stack" id="w-fab-stack">
+        <button
+          class="fab-scroll-top visible"
+          id="w-scroll-top"
+          type="button"
+          aria-label="Gulir ke atas"
+          title="Kembali ke atas"
+        >
+          ${icons.arrowUp()}
+        </button>
+        <button class="welcome-fab-book" id="w-fab-booking" type="button">
+          <span>Pesan Sekarang</span>
+          ${icons.arrowUpRight()}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+export function bindWelcome(
+  onOpenAdminLogin: () => void,
+  onToggleTheme: (el?: HTMLElement) => void,
+  onGoBooking: (preset?: { service?: string; drop?: string }) => void
+): void {
+  const logoBtn = document.getElementById("btn-logo-admin");
+  if (logoBtn) {
+    logoBtn.onclick = onOpenAdminLogin;
+    logoBtn.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        onOpenAdminLogin();
+      }
+    };
+  }
+
+  const themeBtn = document.getElementById("btn-theme-welcome");
+  if (themeBtn) themeBtn.onclick = () => onToggleTheme(themeBtn);
+
+  const heroBookBtn = document.getElementById("w-hero-booking");
+  if (heroBookBtn) heroBookBtn.onclick = () => onGoBooking();
+
+  const fabBookBtn = document.getElementById("w-fab-booking");
+  if (fabBookBtn) fabBookBtn.onclick = () => onGoBooking();
+
+  const scrollTopBtn = document.getElementById("w-scroll-top");
+  if (scrollTopBtn) scrollTopBtn.onclick = () => scrollToWelcomeTop();
+
+  const seeSvcLink = document.querySelector<HTMLAnchorElement>('a[href="#layanan-kami"]');
+  if (seeSvcLink) {
+    seeSvcLink.onclick = (e) => {
+      e.preventDefault();
+      scrollToWelcomeSection("#layanan-kami");
+    };
+  }
+
+  const toggleAllBtn = document.getElementById("w-toggle-all-svcs");
+  if (toggleAllBtn) {
+    toggleAllBtn.onclick = () => {
+      showAllServices = !showAllServices;
+      const wrap = document.querySelector(".welcome-services-wrap");
+      const tr = document.getElementById("ws-track");
+      if (wrap) wrap.classList.toggle("expanded", showAllServices);
+      if (tr) tr.classList.toggle("grid-4col", showAllServices);
+      toggleAllBtn.textContent = showAllServices ? "RINGKAS ↑" : "LIHAT LENGKAP →";
+    };
+  }
+
+  const track = document.getElementById("ws-track");
+  const prevBtn = document.getElementById("ws-prev");
+  const nextBtn = document.getElementById("ws-next");
+  if (track && prevBtn && nextBtn) {
+    prevBtn.onclick = () => track.scrollBy({ left: -270, behavior: "smooth" });
+    nextBtn.onclick = () => track.scrollBy({ left: 270, behavior: "smooth" });
+  }
+
+  // Clicking a service card goes to /booking with that service preselected
+  document.querySelectorAll<HTMLElement>("[data-pick-svc]").forEach((el) => {
+    el.onclick = () => onGoBooking({ service: el.dataset.pickSvc || "" });
+  });
+
+  // Clicking a drop-point card goes to /booking with that drop point preselected
+  document.querySelectorAll<HTMLElement>("[data-pick-drop]").forEach((el) => {
+    const go = () => onGoBooking({ drop: el.dataset.pickDrop || "" });
+    el.onclick = go;
+    el.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        go();
+      }
+    };
+  });
+
+  // Initialize Lenis + GSAP ScrollTrigger + Motion animations
+  initWelcomeAnimations();
+
+  // Subtle GPU-only 3D tilt on hero showcase (desktop pointer only)
+  const showcase = document.getElementById("ws-showcase");
+  if (
+    showcase &&
+    window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    showcase.addEventListener("mousemove", (e) => {
+      const rect = showcase.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width - 0.5) * 10;
+      const y = ((e.clientY - rect.top) / rect.height - 0.5) * -10;
+      showcase.style.transform = `perspective(700px) rotateX(${y.toFixed(2)}deg) rotateY(${x.toFixed(2)}deg)`;
+    });
+    showcase.addEventListener("mouseleave", () => {
+      showcase.style.transform = "perspective(700px) rotateX(0deg) rotateY(0deg)";
+    });
+  }
+}
