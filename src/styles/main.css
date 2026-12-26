@@ -2831,6 +2831,28 @@ textarea:focus {
   color: var(--lime);
 }
 
+.admin-entry-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.admin-entry-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 45%;
+  border-radius: 999px;
+  background: var(--lime);
+  animation: adminEntrySlide 1.05s ease-in-out infinite;
+}
+
+@keyframes adminEntrySlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(240%); }
+}
+
 .train-track-wrap {
   position: relative;
   padding: 26px 12px 4px;

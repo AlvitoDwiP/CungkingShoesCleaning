@@ -223,16 +223,21 @@ test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel,
   });
   assert.match(o3.kode, /^CSC-\d{6}-006$/);
 
-  // 11. Import CSC Sheet format (.csv and .xlsx)
+  // 11. Import CSC Sheet format (.csv and .xlsx) with failure details
   const cscCsv = [
     "No,Nama/Jenis barang,Nama Pemilik,Treatment,Tanggal masuk,Tanggal selesai,Harga,Jenis pembayaran,Status,Catatan",
     "1,NB 1906 B,Mas Rohman,Deep Clean,27 Oktober,31 Oktober,Rp30.000,qris,DONE,",
     "2,Reebok Cream,Mas Andre,Deep Clean,,2 Nov,Rp30.000,,DONE,",
     "3,Hoka running,Mas Dehan,Deep Clean,5 Desember,,Rp30.000,Qris,,",
     "4,Tas e Bimo,Bimo,Bag deep clean,7 Desember,,Rp15.000,,ON PROGRESS,",
+    "5,NB 1906 B,Mas Rohman,Deep Clean,27 Oktober,31 Oktober,Rp30.000,qris,DONE,",
   ].join("\n");
   const cscCsvPreview = parseImportFile(cscCsv, "cleaning-nov.csv", new Set(), { year: 2026 });
+  assert.equal(cscCsvPreview.totalRows, 5);
   assert.equal(cscCsvPreview.valid.length, 4);
+  assert.equal(cscCsvPreview.duplicates, 1);
+  assert.equal(cscCsvPreview.failures.length, 1);
+  assert.equal(cscCsvPreview.failures[0]?.kind, "duplicate");
   assert.equal(cscCsvPreview.valid[0].status, "Diambil");
   assert.equal(cscCsvPreview.valid[0].masuk, "2026-10-27");
   assert.equal(cscCsvPreview.valid[0].payments[0]?.met, "QRIS");

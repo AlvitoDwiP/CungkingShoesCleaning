@@ -3,7 +3,7 @@ import type { ExpenseMode, OmzetBasis, Settings } from "../types";
 import { icons } from "../ui/icons";
 import { confirmModal } from "../ui/modal";
 import { toast } from "../ui/toast";
-import { esc, parseDec } from "../utils/format";
+import { esc, parseDec, rp, tglShort } from "../utils/format";
 import { buildOrderSignature, parseImportFile, type ImportPreview } from "../utils/import-data";
 import { bindDropPoints, renderDropPoints } from "./drop-points";
 import { bindEmployees, renderEmployees } from "./employees";
@@ -209,6 +209,88 @@ function renderPayrollTab(): string {
   `;
 }
 
+function renderImportPreviewBox(preview: ImportPreview): string {
+  const validRows = preview.valid
+    .map(
+      (o, idx) => `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:12.5px">
+        <div style="min-width:0;flex:1">
+          <div style="font-weight:700;word-break:break-word">${idx + 1}. ${esc(o.nama)}</div>
+          <div class="muted" style="font-size:12px;word-break:break-word">${esc(o.sepatu)} · ${esc(o.layanan)}</div>
+        </div>
+        <div style="text-align:right;flex-shrink:0">
+          <div class="mono" style="font-weight:700">${rp(o.harga)}</div>
+          <div class="muted" style="font-size:11.5px">${tglShort(o.masuk)}</div>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  const failRows = preview.failures
+    .map(
+      (f) => `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:12.5px">
+        <div style="min-width:0;flex:1">
+          <div style="font-weight:700;word-break:break-word">Baris ${f.row}: ${esc(f.label)}</div>
+          <div style="font-size:12px;color:${f.kind === "duplicate" ? "#b45309" : "var(--coral-ink)"}">${esc(f.reason)}</div>
+        </div>
+        <span style="flex-shrink:0;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:${f.kind === "duplicate" ? "rgba(245,158,11,.14)" : "rgba(239,68,68,.12)"};color:${f.kind === "duplicate" ? "#b45309" : "var(--coral-ink)"}">
+          ${f.kind === "duplicate" ? "Duplikat" : "Gagal"}
+        </span>
+      </div>`
+    )
+    .join("");
+
+  return `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px">
+      <div class="extra-item-box" style="margin:0;padding:10px 12px">
+        <div class="muted" style="font-size:11.5px">Total Terbaca</div>
+        <div class="mono" style="font-size:18px;font-weight:800">${preview.totalRows}</div>
+      </div>
+      <div class="extra-item-box" style="margin:0;padding:10px 12px;border-color:rgba(21,128,61,.28)">
+        <div class="muted" style="font-size:11.5px">Bisa Diimpor</div>
+        <div class="mono" style="font-size:18px;font-weight:800;color:#15803d">${preview.valid.length}</div>
+      </div>
+      <div class="extra-item-box" style="margin:0;padding:10px 12px;border-color:${preview.failures.length ? "rgba(239,68,68,.3)" : "var(--border)"}">
+        <div class="muted" style="font-size:11.5px">Gagal / Duplikat</div>
+        <div class="mono" style="font-size:18px;font-weight:800;color:${preview.failures.length ? "var(--coral-ink)" : "var(--muted)"}">${preview.failures.length}</div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+      <div class="extra-item-box" style="margin:0;padding:0;overflow:hidden">
+        <div style="padding:9px 12px;border-bottom:1px solid var(--border);font-weight:700;font-size:12.5px;display:flex;justify-content:space-between">
+          <span>Siap Diimpor</span>
+          <span class="mono" style="color:#15803d">${preview.valid.length}</span>
+        </div>
+        <div style="max-height:220px;overflow-y:auto">
+          ${validRows || `<div class="muted" style="padding:12px;font-size:12.5px">Tidak ada baris baru yang siap diimpor.</div>`}
+        </div>
+      </div>
+
+      <div class="extra-item-box" style="margin:0;padding:0;overflow:hidden">
+        <div style="padding:9px 12px;border-bottom:1px solid var(--border);font-weight:700;font-size:12.5px;display:flex;justify-content:space-between">
+          <span>Gagal / Dilewati</span>
+          <span class="mono" style="color:${preview.failures.length ? "var(--coral-ink)" : "var(--muted)"}">${preview.failures.length}</span>
+        </div>
+        <div style="max-height:220px;overflow-y:auto">
+          ${failRows || `<div class="muted" style="padding:12px;font-size:12.5px">Semua baris valid, tidak ada yang gagal.</div>`}
+        </div>
+      </div>
+    </div>
+
+    ${
+      preview.valid.length > 0
+        ? `<div class="acts" style="margin-top:12px;justify-content:flex-end">
+            <button class="btn sm" id="btn-run-import" type="button">
+              ${preview.failures.length > 0 ? `Tetap Impor ${preview.valid.length} Order` : `Impor ${preview.valid.length} Order`}
+            </button>
+          </div>`
+        : `<div class="muted" style="margin-top:10px;font-size:12.5px">Tidak ada order baru yang dapat diimpor dari file ini.</div>`
+    }
+  `;
+}
+
 function renderImportTab(): string {
   return `
     <div class="card">
@@ -227,23 +309,11 @@ function renderImportTab(): string {
           Tahun Data
           <input id="imp-year" class="mono" type="number" min="2020" max="2035" value="2026" style="width:84px;padding:7px 10px">
         </label>
-        <input id="imp-file" type="file" accept=".xlsx,.xls,.csv,.tsv,.json" style="flex:1;min-width:220px">
+        <input id="imp-file" type="file" accept=".xlsx,.xls,.csv,.tsv,.json" style="flex:1;min-width:200px;max-width:100%">
       </div>
 
       <div id="imp-preview" style="margin-top:12px">
-        ${pendingImport
-      ? `<div class="extra-item-box">
-                <strong>Ringkasan File:</strong><br>
-                Siap diimpor: <b class="mono">${pendingImport.valid.length}</b> order ·
-                Sudah ada (dilewati): <b class="mono">${pendingImport.duplicates}</b> ·
-                Baris dilewati: <b class="mono">${pendingImport.skipped}</b>
-                ${pendingImport.valid.length > 0
-        ? `<div class="acts" style="margin-top:10px"><button class="btn sm" id="btn-run-import" type="button">Impor ${pendingImport.valid.length} Order</button></div>`
-        : ""
-      }
-              </div>`
-      : ""
-    }
+        ${pendingImport ? renderImportPreviewBox(pendingImport) : ""}
       </div>
 
       <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
@@ -272,7 +342,8 @@ export function renderSettings(): string {
     activeMasterTab === "services" ||
     activeMasterTab === "employees" ||
     activeMasterTab === "drops" ||
-    activeMasterTab === "nota"
+    activeMasterTab === "nota" ||
+    activeMasterTab === "import"
       ? "page-medium"
       : "page-narrow";
   let body = "";
@@ -446,10 +517,13 @@ export function bindSettings(rerender: () => void): void {
   if (runBtn && pendingImport) {
     runBtn.onclick = async () => {
       if (!pendingImport || !pendingImport.valid.length) return;
+      const hasFailures = pendingImport.failures.length > 0;
       const ok = await confirmModal({
-        title: "Konfirmasi Import Data",
-        message: `Impor ${pendingImport.valid.length} order ke database sekarang? (${pendingImport.duplicates} duplikat akan dilewati)`,
-        confirmText: "Ya, Jalankan Import",
+        title: hasFailures ? "Sebagian Data Gagal / Dilewati" : "Konfirmasi Import Data",
+        message: hasFailures
+          ? `Dari total ${pendingImport.totalRows} baris pada file, hanya ${pendingImport.valid.length} order yang bisa diimpor dan ${pendingImport.failures.length} sisanya gagal/dilewati. Jika memaksa import, hanya ${pendingImport.valid.length} order yang akan masuk ke database. Apakah tetap dilanjut?`
+          : `Impor ${pendingImport.valid.length} order ke database sekarang?`,
+        confirmText: hasFailures ? "Ya, Tetap Lanjut Impor" : "Ya, Jalankan Import",
       });
       if (!ok) return;
       runBtn.disabled = true;

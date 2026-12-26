@@ -20,6 +20,7 @@ const ROUTE_PATHS: Record<RouteId, string> = {
   expenses: "/admin/pengeluaran",
   lap: "/admin/laporan",
   settings: "/admin/master",
+  notfound: "/404",
 };
 
 export function parsePathname(pathname: string): ParsedRoute {
@@ -83,7 +84,7 @@ export function parsePathname(pathname: string): ParsedRoute {
     return { route: "settings", reportTab: null, masterTab: "drops" };
   }
 
-  return { route: "welcome", reportTab: null, masterTab: null };
+  return { route: "notfound", reportTab: null, masterTab: null };
 }
 
 export function buildPath(
@@ -91,6 +92,9 @@ export function buildPath(
   reportTab: ReportTab = null,
   masterTab: MasterTab = null
 ): string {
+  if (route === "notfound") {
+    return typeof window !== "undefined" ? window.location.pathname : "/404";
+  }
   if (route === "lap") {
     if (reportTab === "harian") return "/admin/laporan/harian";
     if (reportTab === "per") return "/admin/laporan/periode";

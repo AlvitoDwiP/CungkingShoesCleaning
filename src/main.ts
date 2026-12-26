@@ -3,7 +3,7 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { auth, isFirebaseConfigured } from "./firebase";
 import { buildPath, parsePathname, pushUrl } from "./router";
 import { animate } from "motion";
-import { startSubscriptions, stopSubscriptions, subscribePublicCatalog } from "./store";
+import { startSubscriptions, state, stopSubscriptions, subscribePublicCatalog } from "./store";
 import type { RouteId } from "./types";
 import { renderShell } from "./ui/layout";
 import { initCustomSelectObserver } from "./ui/custom-select";
@@ -39,8 +39,10 @@ import {
   setMasterTab,
 } from "./views/settings";
 import { bindBooking, renderBooking, setBookingPreset } from "./views/booking";
+import { bindNotFound, renderNotFound } from "./views/not-found";
 import { bindPantau, renderPantau, setPantauKode } from "./views/pantau";
 import { bindWelcome, renderWelcome } from "./views/welcome";
+import { hideAdminEntryLoader, showAdminEntryLoader } from "./ui/stage-loader";
 import { decodeBookingPrefill } from "./utils/booking-prefill";
 import { destroyWelcomeAnimations } from "./utils/welcome-motion";
 
@@ -196,10 +198,21 @@ function syncUrlFromState(replace = false): void {
   pushUrl(buildPath(route, getReportTab(), getMasterTab()), replace);
 }
 
+function isAdminRoute(r: RouteId): boolean {
+  return r !== "welcome" && r !== "booking" && r !== "pantau" && r !== "notfound";
+}
+
 function navigate(next: RouteId, keepSubTab = false): void {
   const prevRoute = route;
   const prevPath = window.location.pathname;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (!isAdminRoute(prevRoute) && isAdminRoute(next)) {
+    void showAdminEntryLoader(
+      next === "login" ? "Membuka Halaman Login Admin..." : "Memuat Ruang Admin...",
+      600
+    );
+  }
 
   // Booking -> Welcome: pull booking sheet up while unblurring Welcome underlay
   if (prevRoute === "booking" && next === "welcome" && !reduced) {
@@ -334,6 +347,16 @@ function render(): void {
     return;
   }
 
+  if (route === "notfound") {
+    root.innerHTML = renderNotFound(isAdminAuthed());
+    bindNotFound(
+      () => navigate("welcome"),
+      () => navigate("pantau"),
+      () => navigate(isAdminAuthed() ? "dash" : "login")
+    );
+    return;
+  }
+
   if (!isAdminAuthed() || route === "login") {
     if (isAdminAuthed() && route === "login") {
       route = "dash";
@@ -354,6 +377,7 @@ function render(): void {
           }
           if (route === "login") route = "dash";
           pushUrl(buildPath(route, getReportTab(), getMasterTab()), true);
+          void showAdminEntryLoader("Memuat Dashboard Admin...", 650);
           render();
         }
       );
@@ -650,15 +674,36 @@ let lastTouchBeat = 0;
 if (!isFirebaseConfigured || !auth) {
   startSubscriptions(render);
 } else {
+  let wasFirebaseAuthed = false;
+  let waitingInitialAdmin = isAdminRoute(route) && route !== "login";
+  if (waitingInitialAdmin) {
+    void showAdminEntryLoader("Memeriksa Sesi & Memuat Data...", 0);
+  }
+  const onFirebaseUpdate = () => {
+    if (waitingInitialAdmin && state.loaded) {
+      waitingInitialAdmin = false;
+      hideAdminEntryLoader();
+    }
+    render();
+  };
   subscribePublicCatalog(render);
   onAuthStateChanged(auth, (user) => {
+    const justLoggedIn = !wasFirebaseAuthed && Boolean(user);
+    wasFirebaseAuthed = Boolean(user);
     currentUser = user;
     if (user) {
       if (!checkAdminSessionTimeout()) {
         touchAdminSession();
-        startSubscriptions(render);
+        if (justLoggedIn && route === "login") {
+          void showAdminEntryLoader("Memuat Dashboard Admin...", 650);
+        }
+        startSubscriptions(onFirebaseUpdate);
       }
     } else {
+      if (waitingInitialAdmin) {
+        waitingInitialAdmin = false;
+        hideAdminEntryLoader();
+      }
       stopSubscriptions();
     }
     render();

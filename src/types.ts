@@ -230,4 +230,5 @@ export type RouteId =
   | "services"
   | "expenses"
   | "lap"
-  | "settings";
+  | "settings"
+  | "notfound";

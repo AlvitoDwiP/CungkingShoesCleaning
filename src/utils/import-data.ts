@@ -24,10 +24,19 @@ const MONTH_MAP: Record<string, string> = {
   des: "12", desember: "12", dec: "12", december: "12",
 };
 
+export interface ImportFailure {
+  row: number;
+  label: string;
+  reason: string;
+  kind: "duplicate" | "invalid";
+}
+
 export interface ImportPreview {
   valid: Order[];
   duplicates: number;
   skipped: number;
+  totalRows: number;
+  failures: ImportFailure[];
 }
 
 export interface ImportOptions {
@@ -194,11 +203,22 @@ function parseCscSheetRows(
   seedCounter: { n: number }
 ): ImportPreview {
   const valid: Order[] = [];
+  const failures: ImportFailure[] = [];
   let duplicates = 0;
   let skipped = 0;
 
   const header = findCscHeaderRow(rows);
-  if (!header) return { valid, duplicates, skipped };
+  if (!header) {
+    return {
+      valid,
+      duplicates,
+      skipped: rows.length > 0 ? 1 : 0,
+      totalRows: rows.length,
+      failures: rows.length > 0
+        ? [{ row: 1, label: "Header", reason: "Header kolom CSC tidak ditemukan", kind: "invalid" }]
+        : [],
+    };
+  }
 
   let lastDate: string | null = null;
   const { cols } = header;
@@ -206,16 +226,33 @@ function parseCscSheetRows(
   for (let i = header.rowIdx + 1; i < rows.length; i++) {
     const r = rows[i];
     const noStr = cleanCell(r[cols.no]);
-    if (!/^\d+$/.test(noStr)) continue;
-
     const sepatu = cleanCell(r[cols.barang]);
     const nama = cleanCell(r[cols.pemilik]);
-    if (!sepatu && !nama) continue;
 
+    // Skip footer/summary rows (TOTAL OMZET, HPP, LABA, or blank separator rows)
+    if (!/^\d+$/.test(noStr)) continue;
+    if (!sepatu && !nama) {
+      skipped++;
+      failures.push({
+        row: i + 1,
+        label: `No. ${noStr}`,
+        reason: "Nama pemilik dan barang kosong",
+        kind: "invalid",
+      });
+      continue;
+    }
+
+    const rowLabel = [nama || "-", sepatu || "-"].join(" · ");
     const layanan = cleanCell(r[cols.treatment]) || "Deep Clean";
     const masuk = parseSheetDate(cleanCell(r[cols.masuk]), year, lastDate);
     if (!masuk) {
       skipped++;
+      failures.push({
+        row: i + 1,
+        label: rowLabel,
+        reason: "Tanggal masuk kosong atau tidak dikenali",
+        kind: "invalid",
+      });
       continue;
     }
     lastDate = masuk;
@@ -230,6 +267,12 @@ function parseCscSheetRows(
     const sig = buildOrderSignature({ nama, sepatu, masuk, harga });
     if (seenSigs.has(sig)) {
       duplicates++;
+      failures.push({
+        row: i + 1,
+        label: rowLabel,
+        reason: "Sudah ada di database (duplikat)",
+        kind: "duplicate",
+      });
       continue;
     }
     seenSigs.add(sig);
@@ -261,19 +304,28 @@ function parseCscSheetRows(
     });
   }
 
-  return { valid, duplicates, skipped };
+  return {
+    valid,
+    duplicates,
+    skipped,
+    totalRows: valid.length + duplicates + skipped,
+    failures,
+  };
 }
 
 function parseJsonImport(content: string, seen: Set<string>): ImportPreview {
   const valid: Order[] = [];
+  const failures: ImportFailure[] = [];
   let duplicates = 0;
   let skipped = 0;
 
   const raw = JSON.parse(content) as unknown;
   const list = Array.isArray(raw) ? raw : [];
-  for (const item of list) {
+  for (let idx = 0; idx < list.length; idx++) {
+    const item = list[idx];
     if (!item || typeof item !== "object") {
       skipped++;
+      failures.push({ row: idx + 1, label: `Item #${idx + 1}`, reason: "Format JSON bukan objek", kind: "invalid" });
       continue;
     }
     const r = item as Record<string, unknown>;
@@ -282,10 +334,22 @@ function parseJsonImport(content: string, seen: Set<string>): ImportPreview {
     const harga = Number(r.harga) || 0;
     if (!nama || !kode || harga < 0) {
       skipped++;
+      failures.push({
+        row: idx + 1,
+        label: nama || kode || `Item #${idx + 1}`,
+        reason: "Nama, kode, atau harga tidak valid",
+        kind: "invalid",
+      });
       continue;
     }
     if (seen.has(kode)) {
       duplicates++;
+      failures.push({
+        row: idx + 1,
+        label: `${nama} (${kode})`,
+        reason: "Kode order sudah ada (duplikat)",
+        kind: "duplicate",
+      });
       continue;
     }
     seen.add(kode);
@@ -316,11 +380,12 @@ function parseJsonImport(content: string, seen: Set<string>): ImportPreview {
       payments,
     });
   }
-  return { valid, duplicates, skipped };
+  return { valid, duplicates, skipped, totalRows: list.length, failures };
 }
 
 function parseLegacyCsvRows(rows: string[][], seen: Set<string>): ImportPreview {
   const valid: Order[] = [];
+  const failures: ImportFailure[] = [];
   let duplicates = 0;
   let skipped = 0;
 
@@ -328,16 +393,19 @@ function parseLegacyCsvRows(rows: string[][], seen: Set<string>): ImportPreview 
     const cols = rows[i];
     if (cols.length < 9) {
       skipped++;
+      failures.push({ row: i + 1, label: cols[2] || cols[0] || `Baris ${i + 1}`, reason: "Kolom kurang dari 9", kind: "invalid" });
       continue;
     }
     const [kode, tglMasuk, nama, sepatu, layanan, totalStr, dibayarStr, , statusRaw, tglKeluar] =
       cols;
     if (!kode.trim() || !nama.trim()) {
       skipped++;
+      failures.push({ row: i + 1, label: nama || kode || `Baris ${i + 1}`, reason: "Kode atau nama kosong", kind: "invalid" });
       continue;
     }
     if (seen.has(kode.trim())) {
       duplicates++;
+      failures.push({ row: i + 1, label: `${nama.trim()} (${kode.trim()})`, reason: "Kode order sudah ada (duplikat)", kind: "duplicate" });
       continue;
     }
     seen.add(kode.trim());
@@ -370,7 +438,7 @@ function parseLegacyCsvRows(rows: string[][], seen: Set<string>): ImportPreview 
     });
   }
 
-  return { valid, duplicates, skipped };
+  return { valid, duplicates, skipped, totalRows: Math.max(0, rows.length - 1), failures };
 }
 
 export function parseImportFile(
@@ -394,7 +462,7 @@ export function parseImportFile(
         ? new TextEncoder().encode(content).buffer
         : content;
     const wb = XLSX.read(buf, { type: "array" });
-    const out: ImportPreview = { valid: [], duplicates: 0, skipped: 0 };
+    const out: ImportPreview = { valid: [], duplicates: 0, skipped: 0, totalRows: 0, failures: [] };
     const counter = { n: 1 };
     for (const sheetName of wb.SheetNames) {
       const ws = wb.Sheets[sheetName];
@@ -411,6 +479,8 @@ export function parseImportFile(
       out.valid.push(...res.valid);
       out.duplicates += res.duplicates;
       out.skipped += res.skipped;
+      out.totalRows += res.totalRows;
+      out.failures.push(...res.failures);
     }
     return out;
   }
@@ -423,7 +493,7 @@ export function parseImportFile(
     .replace(/^\ufeff/, "")
     .split(/\r?\n/)
     .filter((l) => l.trim().length > 0);
-  if (lines.length <= 1) return { valid: [], duplicates: 0, skipped: 0 };
+  if (lines.length <= 1) return { valid: [], duplicates: 0, skipped: 0, totalRows: 0, failures: [] };
 
   const delimiter = lines[0].includes("\t") ? "\t" : ",";
   const rows = lines.map((l) => parseCSVLine(l, delimiter).map(cleanCell));

@@ -196,3 +196,69 @@ export function showSendingBookingTransition(
     }, durationMs);
   });
 }
+
+let adminEntryTimer: number | null = null;
+
+export function hideAdminEntryLoader(): void {
+  if (adminEntryTimer !== null) {
+    window.clearTimeout(adminEntryTimer);
+    adminEntryTimer = null;
+  }
+  const overlay = document.getElementById("admin-entry-overlay");
+  if (!overlay) return;
+  overlay.classList.remove("open");
+  window.setTimeout(() => overlay.remove(), 220);
+}
+
+export function showAdminEntryLoader(
+  subtitle = "Menyiapkan Ruang Admin...",
+  durationMs = 650
+): Promise<void> {
+  return new Promise((resolve) => {
+    if (adminEntryTimer !== null) {
+      window.clearTimeout(adminEntryTimer);
+      adminEntryTimer = null;
+    }
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      resolve();
+      return;
+    }
+
+    let overlay = document.getElementById("admin-entry-overlay");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "admin-entry-overlay";
+      overlay.className = "stage-train-overlay";
+      overlay.setAttribute("role", "status");
+      overlay.setAttribute("aria-live", "polite");
+      overlay.innerHTML = `
+        <div class="stage-train-card" style="max-width:360px">
+          <div class="stage-train-meta">CUNGKING SHOES CLEANING</div>
+          <h3 class="stage-train-title" style="margin-bottom:14px">
+            <span class="st-target">Ruang Admin</span>
+          </h3>
+          <div class="admin-entry-track" aria-hidden="true">
+            <div class="admin-entry-bar"></div>
+          </div>
+          <div class="stage-train-sub" id="admin-entry-sub" style="margin-top:12px">${esc(subtitle)}</div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      requestAnimationFrame(() => overlay?.classList.add("open"));
+    } else {
+      const sub = document.getElementById("admin-entry-sub");
+      if (sub) sub.textContent = subtitle;
+    }
+
+    if (durationMs <= 0) {
+      resolve();
+      return;
+    }
+
+    adminEntryTimer = window.setTimeout(() => {
+      hideAdminEntryLoader();
+      resolve();
+    }, durationMs);
+  });
+}
