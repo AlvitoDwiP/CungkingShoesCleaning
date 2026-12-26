@@ -59,16 +59,18 @@ export function renderShell(
         </div>
 
         <nav class="top-navbar" aria-label="Navigasi Utama">
+          <span class="nav-active-pill" id="nav-active-pill" aria-hidden="true"></span>
           ${NAV_ITEMS.map(
             (item) => `
             <button
               type="button"
               class="nav-pill ${route === item.id ? "active" : ""}"
               data-route="${item.id}"
+              aria-label="${item.label}"
               aria-current="${route === item.id ? "page" : "false"}"
             >
               <span class="nav-ic">${item.icon()}</span>
-              <span>${item.label}</span>
+              <span class="nav-tooltip" role="tooltip">${item.label}</span>
             </button>
           `
           ).join("")}

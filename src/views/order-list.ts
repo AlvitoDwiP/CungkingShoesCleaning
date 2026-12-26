@@ -301,16 +301,17 @@ export function renderOrderList(): string {
         <span class="count-underline">${totalItems} Order</span>
       </div>
       <div class="filter-bar-2row">
-        <div class="filter-selects-row">
-          <select id="flt" aria-label="Filter status order">
-            ${filterOpts
-              .map((s) => `<option ${s === currentFilter ? "selected" : ""}>${s}</option>`)
-              .join("")}
-          </select>
+        <div class="period-filter-box">
+          <span class="period-filter-ic" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="18" rx="3"/>
+              <path d="M16 2v4M8 2v4M3 10h18"/>
+            </svg>
+          </span>
           <select id="f-period-flt" aria-label="Filter periode order">
             ${
               periods.length > 0
-                ? `<option value="0" ${periodFilter === "0" ? "selected" : ""}>Berjalan: ${dmy(periods[0].a)} – ${dmy(periods[0].b)}</option>`
+                ? `<option value="0" ${periodFilter === "0" ? "selected" : ""}>Periode Berjalan: ${dmy(periods[0].a)} – ${dmy(periods[0].b)}</option>`
                 : ""
             }
             <option value="all" ${periodFilter === "all" ? "selected" : ""}>Semua Periode</option>
@@ -320,8 +321,15 @@ export function renderOrderList(): string {
                 (p, idx) =>
                   `<option value="${idx + 1}" ${
                     periodFilter === String(idx + 1) ? "selected" : ""
-                  }>${dmy(p.a)} – ${dmy(p.b)}</option>`
+                  }>Periode: ${dmy(p.a)} – ${dmy(p.b)}</option>`
               )
+              .join("")}
+          </select>
+        </div>
+        <div class="filter-selects-row">
+          <select id="flt" aria-label="Filter status order">
+            ${filterOpts
+              .map((s) => `<option ${s === currentFilter ? "selected" : ""}>${s}</option>`)
               .join("")}
           </select>
           <select id="f-drop-flt" aria-label="Filter titik drop atau alamat">

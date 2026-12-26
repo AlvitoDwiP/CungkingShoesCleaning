@@ -5,7 +5,7 @@ import { buildPath, parsePathname, pushUrl } from "./router";
 import { animate } from "motion";
 import { startSubscriptions, state, stopSubscriptions, subscribePublicCatalog } from "./store";
 import type { RouteId } from "./types";
-import { renderShell } from "./ui/layout";
+import { NAV_ITEMS, renderShell } from "./ui/layout";
 import { initCustomSelectObserver } from "./ui/custom-select";
 import { initTableScrollObserver } from "./ui/table-scroll";
 import {
@@ -273,6 +273,8 @@ function goBack(): void {
   render();
 }
 
+let lastNavIdx = -1;
+
 function render(): void {
   const root = document.getElementById("app")!;
   document.documentElement.dataset.site = isAdminRoute(route) ? "admin" : "client";
@@ -420,6 +422,22 @@ function render(): void {
     activeEmail,
     viewHtml
   );
+
+  const nextNavIdx = NAV_ITEMS.findIndex((item) => item.id === route);
+  const navIndicator = document.getElementById("nav-active-pill");
+  if (navIndicator && nextNavIdx >= 0) {
+    const step = 48; // 42px pill + 6px gap
+    const fromIdx = lastNavIdx >= 0 ? lastNavIdx : nextNavIdx;
+    navIndicator.style.transition = "none";
+    navIndicator.style.transform = `translateX(${fromIdx * step}px)`;
+    if (fromIdx !== nextNavIdx) {
+      requestAnimationFrame(() => {
+        navIndicator.style.transition = "transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)";
+        navIndicator.style.transform = `translateX(${nextNavIdx * step}px)`;
+      });
+    }
+    lastNavIdx = nextNavIdx;
+  }
 
   const changePassBtn = document.getElementById("btn-change-pass-top");
   if (changePassBtn) {
