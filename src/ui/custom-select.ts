@@ -49,7 +49,12 @@ function enhanceOneSelect(select: HTMLSelectElement): void {
   wrap.appendChild(trigger);
 
   select.classList.add("cs-native-hidden");
+  select.tabIndex = -1;
+  select.setAttribute("aria-hidden", "true");
   select.parentNode?.insertBefore(wrap, select.nextSibling);
+
+  select.addEventListener("mousedown", (e) => e.preventDefault());
+  select.addEventListener("click", (e) => e.preventDefault());
 
   syncSelectState(select, wrap);
 
@@ -91,7 +96,6 @@ function enhanceOneSelect(select: HTMLSelectElement): void {
       item.onclick = (ev) => {
         ev.stopPropagation();
         select.selectedIndex = idx;
-        select.value = opt.value;
         syncSelectState(select, wrap);
         closeOpenMenu();
         select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -179,6 +183,18 @@ export function initCustomSelectObserver(): void {
   observerStarted = true;
 
   enhanceAllSelects(document);
+
+  document.addEventListener("click", (e) => {
+    const lbl = (e.target as HTMLElement | null)?.closest("label[for]") as HTMLLabelElement | null;
+    if (!lbl || !lbl.htmlFor) return;
+    const target = document.getElementById(lbl.htmlFor);
+    if (target instanceof HTMLSelectElement && target.dataset.csEnhanced === "1") {
+      e.preventDefault();
+      const wrap = target.nextElementSibling;
+      const trig = wrap?.querySelector<HTMLButtonElement>(".cs-trigger");
+      trig?.focus();
+    }
+  });
 
   const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {

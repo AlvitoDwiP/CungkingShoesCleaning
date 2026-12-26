@@ -164,7 +164,7 @@ export async function buildReportPDF(
   newPage();
   g.fillStyle = "#000";
   g.fillRect(0, 0, W, 240);
-  const lg = await loadImg("/icons/logo-full.png");
+  const lg = await loadImg("/icons/logo-full.webp");
   if (lg) {
     const lw = 300;
     g.drawImage(

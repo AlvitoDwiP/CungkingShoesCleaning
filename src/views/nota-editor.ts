@@ -4,6 +4,7 @@ import { icons } from "../ui/icons";
 import { confirmModal } from "../ui/modal";
 import { toast } from "../ui/toast";
 import { esc } from "../utils/format";
+import { compressImageToWebP } from "../utils/image-webp";
 import {
   generateNotaPNG,
   resolveNotaAccounts,
@@ -64,38 +65,6 @@ function getDraft(): Settings {
 
 export function resetNotaDraft(): void {
   draft = null;
-}
-
-async function compressImageFile(file: File, maxDim = 360): Promise<string> {
-  const rawUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Gagal membaca file gambar"));
-    reader.readAsDataURL(file);
-  });
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const i = new Image();
-    i.onload = () => resolve(i);
-    i.onerror = () => reject(new Error("Format gambar tidak didukung"));
-    i.src = rawUrl;
-  });
-
-  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-  const w = Math.max(1, Math.round(img.width * scale));
-  const h = Math.max(1, Math.round(img.height * scale));
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const g = c.getContext("2d")!;
-  g.drawImage(img, 0, 0, w, h);
-
-  const isPng = file.type === "image/png" || file.type === "image/webp";
-  const out = isPng ? c.toDataURL("image/png") : c.toDataURL("image/jpeg", 0.85);
-  if (out.length > 190000) {
-    return c.toDataURL("image/jpeg", 0.72);
-  }
-  return out;
 }
 
 async function refreshPreview(): Promise<void> {
@@ -498,7 +467,7 @@ export function bindNotaEditor(rerender: () => void): void {
       const f = logoInput.files?.[0];
       if (!f) return;
       try {
-        d.nota_logo = await compressImageFile(f, 380);
+        d.nota_logo = await compressImageToWebP(f, 380, 0.84);
         toast("Logo kustom dimuat ke preview");
         rerender();
       } catch (err) {
@@ -530,7 +499,7 @@ export function bindNotaEditor(rerender: () => void): void {
       const f = qrisInput.files?.[0];
       if (!f) return;
       try {
-        d.nota_qris_img = await compressImageFile(f, 340);
+        d.nota_qris_img = await compressImageToWebP(f, 340, 0.84);
         toast("Gambar QRIS dimuat ke preview");
         rerender();
       } catch (err) {

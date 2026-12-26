@@ -149,7 +149,7 @@ export function initWelcomeAnimations(): void {
       scaleX: 1,
       ease: "none",
       scrollTrigger: {
-        trigger: ".welcome-shell",
+        trigger: scope,
         start: "top top",
         end: "bottom bottom",
         scrub: isMobile ? 0.35 : 0.15,

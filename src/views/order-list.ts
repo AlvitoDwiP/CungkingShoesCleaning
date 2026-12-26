@@ -4,6 +4,7 @@ import {
   cancelOrder,
   deleteOrder,
   markNotaDownloaded,
+  refundOrderPayment,
   saveOrder,
   state,
 } from "../store";
@@ -16,6 +17,12 @@ import { ORDER_FLOW, orderDibayar, orderItems, orderSisa, orderUrgency } from ".
 import { esc, fmtRupiahInput, parseNum, rp, tglShort } from "../utils/format";
 import { generateNotaPNG } from "../utils/nota-png";
 import { triggerDownload } from "../utils/report-pdf";
+import {
+  buildOrderWaText,
+  buildWaUrl,
+  getOrderLocationInfo,
+  prepareNotaPngForWa,
+} from "../utils/wa-templates";
 
 let currentFilter = "Aktif";
 let dropFilter = "all";
@@ -25,11 +32,33 @@ let pageSize = 10;
 
 export function resetListFilter(): void {
   currentFilter = "Aktif";
+  dropFilter = "all";
   searchQuery = "";
   currentPage = 1;
 }
 
-function renderCard(o: Order): string {
+export function focusOrderInList(kode: string): void {
+  currentFilter = "Aktif";
+  dropFilter = "all";
+  searchQuery = kode.trim();
+  currentPage = 1;
+}
+
+export function openPriorityOrderList(): void {
+  currentFilter = "Telat";
+  dropFilter = "all";
+  searchQuery = "";
+  currentPage = 1;
+}
+
+export function openOrderListWithFilter(filter: string): void {
+  currentFilter = filter || "Aktif";
+  dropFilter = "all";
+  searchQuery = "";
+  currentPage = 1;
+}
+
+export function renderOrderCard(o: Order): string {
   const s = orderSisa(o);
   const dibayar = orderDibayar(o);
   const idx = ORDER_FLOW.indexOf(o.status as (typeof ORDER_FLOW)[number]);
@@ -40,7 +69,9 @@ function renderCard(o: Order): string {
     ? dibayar > 0
       ? "unpaid"
       : "paid"
-    : s <= 0
+    : s < 0
+    ? "dp"
+    : s === 0
     ? "paid"
     : dibayar > 0
     ? "dp"
@@ -49,13 +80,21 @@ function renderCard(o: Order): string {
     ? dibayar > 0
       ? `Dibatalkan (Refund ${rp(dibayar)})`
       : "Dibatalkan"
-    : s <= 0
+    : s < 0
+    ? `Lebih Bayar ${rp(Math.abs(s))}`
+    : s === 0
     ? "LUNAS"
     : dibayar > 0
     ? `DP ${rp(dibayar)} · Sisa ${rp(s)}`
     : `Belum Bayar · ${rp(s)}`;
 
   const urg = orderUrgency(o, state.services);
+  const readyStaleDays =
+    o.status === "Selesai"
+      ? Math.floor(
+          (Date.now() - new Date(o.deadline || o.masuk).getTime()) / 86400000
+        )
+      : 0;
   const urgCardCls =
     !isCancelled && (urg.level === "overdue" || urg.level === "danger" || urg.level === "warn")
       ? `card-urgent-${urg.level}`
@@ -70,6 +109,7 @@ function renderCard(o: Order): string {
             <span class="mono tag-code">${esc(o.kode)}</span>
             ${o.drop_point ? `<span class="dl-badge dl-new">Drop: ${esc(o.drop_point)}</span>` : ""}
             ${!isCancelled && urg.label ? `<span class="dl-badge dl-${urg.level}">${esc(urg.label)}</span>` : ""}
+            ${readyStaleDays > 3 ? `<span class="dl-badge dl-warn">Siap &gt; ${readyStaleDays}h</span>` : ""}
           </div>
           <div class="muted">${esc(o.sepatu)} · ${esc(o.layanan)}</div>
           ${o.cat ? `<div class="muted">Catatan: ${esc(o.cat)}</div>` : ""}
@@ -101,11 +141,18 @@ function renderCard(o: Order): string {
         ${
           s > 0 && !isCancelled
             ? `<button class="btn sec sm" data-pay="${o.id}" type="button">+ BAYAR</button>`
+            : s < 0 && !isCancelled
+            ? `<button class="btn sec sm" data-refund="${o.id}" type="button">Refund</button>`
             : ""
         }
         <button class="btn sec sm" data-nota="${o.id}" type="button">
-          NOTA PNG
+          FOLLOW UP
         </button>
+        ${
+          readyStaleDays > 3
+            ? `<button class="btn sec sm" data-remind="${o.id}" type="button">Pengingat WA</button>`
+            : ""
+        }
         <button class="btn sec sm icon-only-sm" data-menu="${o.id}" type="button" aria-label="Menu Edit atau Batal Order ${esc(o.kode)}">
           ${icons.more()}
         </button>
@@ -115,24 +162,28 @@ function renderCard(o: Order): string {
 }
 
 export function renderOrderList(): string {
-  let list = state.orders
-    .slice()
-    .sort((a, b) => {
-      const pa = orderUrgency(a, state.services).priority;
-      const pb = orderUrgency(b, state.services).priority;
-      if (pa !== pb) return pa - pb;
-      return b.masuk.localeCompare(a.masuk);
-    });
+  let list = state.orders.slice();
 
-  if (currentFilter === "Prioritas") {
-    list = list.filter((o) => {
-      const lv = orderUrgency(o, state.services).level;
-      return lv === "overdue" || lv === "danger" || lv === "warn";
-    });
-  } else if (currentFilter === "Aktif") {
-    list = list.filter((o) => o.status !== "Diambil" && o.status !== "Dibatalkan");
-  } else if (currentFilter !== "Semua") {
-    list = list.filter((o) => o.status === currentFilter);
+  if (currentFilter === "Telat") {
+    list = list
+      .filter((o) => {
+        const lv = orderUrgency(o, state.services).level;
+        return lv === "overdue" || lv === "danger" || lv === "warn";
+      })
+      .sort((a, b) => {
+        const ua = orderUrgency(a, state.services);
+        const ub = orderUrgency(b, state.services);
+        if (ua.priority !== ub.priority) return ua.priority - ub.priority;
+        if (ua.sisaHari !== ub.sisaHari) return ua.sisaHari - ub.sisaHari;
+        return b.masuk.localeCompare(a.masuk);
+      });
+  } else {
+    if (currentFilter === "Aktif") {
+      list = list.filter((o) => o.status !== "Diambil" && o.status !== "Dibatalkan");
+    } else if (currentFilter !== "Semua") {
+      list = list.filter((o) => o.status === currentFilter);
+    }
+    list.sort((a, b) => b.masuk.localeCompare(a.masuk));
   }
 
   if (dropFilter === "alamat") {
@@ -216,7 +267,7 @@ export function renderOrderList(): string {
   `
       : "";
 
-  const filterOpts = ["Aktif", "Prioritas", ...ORDER_FLOW, "Dibatalkan", "Semua"];
+  const filterOpts = ["Aktif", "Telat", ...ORDER_FLOW, "Dibatalkan", "Semua"];
 
   return `
     <div class="page-medium">
@@ -224,31 +275,33 @@ export function renderOrderList(): string {
         <h2 class="sec-title">Daftar Order</h2>
         <span class="count-underline">${totalItems} Order</span>
       </div>
-      <div class="row filter-bar">
-        <select id="flt" aria-label="Filter status order">
-          ${filterOpts
-            .map((s) => `<option ${s === currentFilter ? "selected" : ""}>${s}</option>`)
-            .join("")}
-        </select>
-        <select id="f-drop-flt" aria-label="Filter titik drop atau alamat">
-          <option value="all" ${dropFilter === "all" ? "selected" : ""}>Semua Lokasi</option>
-          <option value="alamat" ${dropFilter === "alamat" ? "selected" : ""}>Alamat Pelanggan</option>
-          <option value="any_drop" ${dropFilter === "any_drop" ? "selected" : ""}>Semua Drop Sepatu</option>
-          ${state.dropPoints
-            .map(
-              (d) =>
-                `<option value="${esc(d.nama)}" ${
-                  dropFilter === d.nama ? "selected" : ""
-                }>Drop: ${esc(d.nama)}</option>`
-            )
-            .join("")}
-        </select>
+      <div class="filter-bar-2row">
+        <div class="filter-selects-row">
+          <select id="flt" aria-label="Filter status order">
+            ${filterOpts
+              .map((s) => `<option ${s === currentFilter ? "selected" : ""}>${s}</option>`)
+              .join("")}
+          </select>
+          <select id="f-drop-flt" aria-label="Filter titik drop atau alamat">
+            <option value="all" ${dropFilter === "all" ? "selected" : ""}>Semua Lokasi</option>
+            <option value="alamat" ${dropFilter === "alamat" ? "selected" : ""}>Alamat Pelanggan</option>
+            <option value="any_drop" ${dropFilter === "any_drop" ? "selected" : ""}>Semua Drop Sepatu</option>
+            ${state.dropPoints
+              .map(
+                (d) =>
+                  `<option value="${esc(d.nama)}" ${
+                    dropFilter === d.nama ? "selected" : ""
+                  }>Drop: ${esc(d.nama)}</option>`
+              )
+              .join("")}
+          </select>
+        </div>
         <input id="q" placeholder="Cari nama / kode / sepatu..." value="${esc(searchQuery)}">
       </div>
       <div class="stack" style="margin-top:14px">
         ${
           pagedList.length
-            ? pagedList.map(renderCard).join("")
+            ? pagedList.map(renderOrderCard).join("")
             : `<div class="card muted">Belum ada order pada filter ini.</div>`
         }
       </div>
@@ -266,12 +319,24 @@ function showPayModal(id: string): void {
     <p class="muted">${esc(o.nama)} · Sisa <span class="mono">${rp(s)}</span></p>
     <label for="p-j">Jumlah (IDR)</label>
     <input id="p-j" class="mono" inputmode="numeric" value="${rp(s)}">
-    <label for="p-m">Metode</label>
-    <select id="p-m">
-      <option value="Tunai">Tunai</option>
-      <option value="Transfer">Transfer</option>
-      <option value="QRIS">QRIS</option>
-    </select>
+    <div class="row">
+      <div>
+        <label for="p-m">Metode</label>
+        <select id="p-m">
+          <option value="Tunai">Tunai</option>
+          <option value="Transfer">Transfer</option>
+          <option value="QRIS">QRIS</option>
+        </select>
+      </div>
+      <div>
+        <label for="p-pem">Pemegang Dana</label>
+        <select id="p-pem">
+          <option value="Kas CSC">Kas CSC</option>
+          <option value="Fajrin">Fajrin</option>
+          <option value="Ayong">Ayong</option>
+        </select>
+      </div>
+    </div>
     <div class="acts" style="margin-top:16px">
       <button class="btn" id="p-ok" type="button">SIMPAN</button>
       <button class="btn sec" id="p-x" type="button">BATAL</button>
@@ -287,13 +352,69 @@ function showPayModal(id: string): void {
   ok.onclick = async () => {
     const jml = parseNum(pj.value);
     const met = (document.getElementById("p-m") as HTMLSelectElement).value as PaymentMethod;
+    const pemegang = (document.getElementById("p-pem") as HTMLSelectElement)?.value || "Kas CSC";
     ok.disabled = true;
     try {
-      await addOrderPayment(id, { tgl: new Date().toISOString(), jml, met });
+      await addOrderPayment(id, { tgl: new Date().toISOString(), jml, met, pemegang });
       closeModal();
       toast("Pembayaran dicatat");
     } catch (err) {
       toast(err instanceof Error ? err.message : "Gagal mencatat pembayaran");
+      ok.disabled = false;
+    }
+  };
+}
+
+function showRefundModal(id: string): void {
+  const o = state.orders.find((x) => x.id === id);
+  if (!o) return;
+  const overpaid = Math.max(0, -orderSisa(o));
+  if (overpaid <= 0) return;
+  openModal(`
+    <h3>PENGEMBALIAN DANA · ${esc(o.kode)}</h3>
+    <p class="muted">${esc(o.nama)} · Kelebihan Bayar <span class="mono">${rp(overpaid)}</span></p>
+    <label for="rf-j">Jumlah Dikembalikan (IDR)</label>
+    <input id="rf-j" class="mono" inputmode="numeric" value="${rp(overpaid)}">
+    <div class="row">
+      <div>
+        <label for="rf-m">Metode Pengembalian</label>
+        <select id="rf-m">
+          <option value="Tunai">Tunai</option>
+          <option value="Transfer">Transfer</option>
+        </select>
+      </div>
+      <div>
+        <label for="rf-pem">Dari Kas / Pemegang</label>
+        <select id="rf-pem">
+          <option value="Kas CSC">Kas CSC</option>
+          <option value="Fajrin">Fajrin</option>
+          <option value="Ayong">Ayong</option>
+        </select>
+      </div>
+    </div>
+    <div class="acts" style="margin-top:16px">
+      <button class="btn" id="rf-ok" type="button">CATAT REFUND</button>
+      <button class="btn sec" id="rf-x" type="button">BATAL</button>
+    </div>
+  `);
+
+  const rfj = document.getElementById("rf-j") as HTMLInputElement;
+  rfj.oninput = () => fmtRupiahInput(rfj);
+  rfj.onfocus = () => rfj.select();
+  document.getElementById("rf-x")!.onclick = closeModal;
+
+  const ok = document.getElementById("rf-ok") as HTMLButtonElement;
+  ok.onclick = async () => {
+    const jml = parseNum(rfj.value);
+    const met = (document.getElementById("rf-m") as HTMLSelectElement).value as PaymentMethod;
+    const pemegang = (document.getElementById("rf-pem") as HTMLSelectElement)?.value || "Kas CSC";
+    ok.disabled = true;
+    try {
+      await refundOrderPayment(id, { tgl: new Date().toISOString(), jml, met, pemegang });
+      closeModal();
+      toast("Pengembalian dana dicatat");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Gagal mencatat pengembalian");
       ok.disabled = false;
     }
   };
@@ -304,7 +425,7 @@ export async function showNotaModal(id: string): Promise<void> {
   if (!o) return;
   openModal(
     `
-    <h3>NOTA ${esc(o.kode)}</h3>
+    <h3>FOLLOW UP · ${esc(o.kode)}</h3>
     <p class="muted" id="n-st">Membuat gambar nota...</p>
     <div id="n-im" style="margin:12px 0;max-height:65vh;overflow-y:auto;border-radius:10px"></div>
     <div class="acts" id="n-ac">
@@ -318,13 +439,23 @@ export async function showNotaModal(id: string): Promise<void> {
   try {
     const png = await generateNotaPNG(o, state.settings, state.services);
     const fn = `${o.kode}.png`;
-    const file = new File([png.blob], fn, { type: "image/png" });
+    const waText = buildOrderWaText(
+      o,
+      state.settings,
+      state.services,
+      state.dropPoints
+    );
+    const waUrl = buildWaUrl(o.wa, waText);
     document.getElementById("n-st")!.textContent = "Nota siap dalam bentuk gambar PNG";
     document.getElementById("n-im")!.innerHTML = `<img src="${png.url}" alt="Nota ${esc(
       o.kode
     )}" style="width:100%;height:auto;border:2px solid var(--ink)">`;
     document.getElementById("n-ac")!.innerHTML = `
-      <button class="btn" id="n-s" type="button">KIRIM PNG</button>
+      ${
+        waUrl
+          ? `<a class="btn" id="n-s" href="${waUrl}" target="_blank" rel="noopener noreferrer">KONFIRMASI</a>`
+          : `<button class="btn" id="n-s" type="button">KONFIRMASI</button>`
+      }
       <button class="btn sec" id="n-d" type="button">SIMPAN PNG</button>
       <button class="btn sec" id="n-x2" type="button">TUTUP</button>
     `;
@@ -332,28 +463,238 @@ export async function showNotaModal(id: string): Promise<void> {
     document.getElementById("n-d")!.onclick = async () => {
       triggerDownload(png.blob, fn);
       await markNotaDownloaded(id);
-      toast("Nota PNG diunduh — siap lanjut ke Dicuci");
+      toast("Nota PNG diunduh");
     };
-    document.getElementById("n-s")!.onclick = async () => {
-      try {
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({
-            files: [file],
-            title: `Nota ${o.kode}`,
-            text: `Nota Cungking.Shoescleaning - ${o.nama}`,
-          });
-          await markNotaDownloaded(id);
-          toast("Nota dibagikan — siap lanjut ke Dicuci");
-          return;
-        }
-      } catch (e) {
-        if (e instanceof Error && e.name === "AbortError") return;
+    document.getElementById("n-s")!.onclick = () => {
+      if (!waUrl) {
+        toast("Nomor WA customer tidak valid");
+        return;
       }
-      toast("Berbagi langsung tidak tersedia. Gunakan Simpan PNG.");
+      prepareNotaPngForWa(png.blob, fn);
+      void markNotaDownloaded(id);
+      toast("Nota PNG disiapkan — tinggal tempel (Paste) atau lampirkan di WA");
     };
   } catch {
     document.getElementById("n-st")!.textContent = "Gagal membuat gambar nota";
   }
+}
+
+function showFinalPriceForSelesaiModal(
+  ord: Order,
+  onAfterAction?: () => void
+): void {
+  const items = orderItems(ord);
+  openModal(
+    `
+    <h3>INPUT HARGA AKHIR · ${esc(ord.kode)}</h3>
+    <p class="muted" style="margin:4px 0 12px;font-size:13px">
+      Order <strong>${esc(ord.nama)}</strong> memiliki treatment <strong>Harga Khusus</strong>. Masukkan harga final sebelum dikirim tagihan / masuk tahap <strong>Selesai</strong>.
+    </p>
+    <div style="display:flex;flex-direction:column;gap:10px;max-height:50vh;overflow-y:auto">
+      ${items
+        .map(
+          (it, idx) => `
+        <div class="extra-item-box" style="margin:0;padding:10px 12px">
+          <div style="font-size:13px;margin-bottom:6px">
+            <strong>${idx + 1}. ${esc(it.sepatu)}</strong> · <span class="muted">${esc(it.layanan)}</span>
+          </div>
+          <label for="fp-inp-${idx}" style="font-size:11px;margin-bottom:3px">Harga Final (IDR) *</label>
+          <input id="fp-inp-${idx}" data-fp-idx="${idx}" class="mono" inputmode="numeric" value="${rp(it.harga)}">
+        </div>`
+        )
+        .join("")}
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle)">
+      <span class="muted">Total Tagihan:</span>
+      <strong class="mono" id="fp-total" style="font-size:17px">${rp(ord.harga)}</strong>
+    </div>
+    <div class="acts" style="margin-top:14px;justify-content:flex-end;gap:8px">
+      <button class="btn sec sm" id="fp-cancel" type="button">Batal</button>
+      <button class="btn sm" id="fp-save" type="button">Simpan Harga &amp; Lanjut</button>
+    </div>
+  `,
+    "500px"
+  );
+
+  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>("[data-fp-idx]"));
+  const totEl = document.getElementById("fp-total");
+  const syncTot = () => {
+    const sum = inputs.reduce((a, inp) => a + parseNum(inp.value), 0);
+    if (totEl) totEl.textContent = rp(sum);
+  };
+  inputs.forEach((inp) => {
+    inp.oninput = () => {
+      fmtRupiahInput(inp);
+      syncTot();
+    };
+    inp.onfocus = () => inp.select();
+  });
+
+  document.getElementById("fp-cancel")!.onclick = closeModal;
+  const saveBtn = document.getElementById("fp-save") as HTMLButtonElement;
+  saveBtn.onclick = async () => {
+    const newItems: OrderItem[] = items.map((it, idx) => ({
+      ...it,
+      harga: parseNum(inputs[idx]?.value || "0"),
+    }));
+    if (newItems.some((x) => x.harga <= 0)) {
+      toast("Semua item wajib diisi harga lebih dari Rp0");
+      return;
+    }
+    const newTotal = newItems.reduce((a, x) => a + x.harga, 0);
+    saveBtn.disabled = true;
+    try {
+      const updated: Order = {
+        ...ord,
+        items: newItems,
+        sepatu: newItems.map((x) => x.sepatu).join(", "),
+        layanan: newItems.map((x) => x.layanan).join(", "),
+        harga: newTotal,
+      };
+      await saveOrder(updated);
+      closeModal();
+      onAfterAction?.();
+      toast("Harga final disimpan");
+      if (orderSisa(updated) > 0) {
+        showNeedPaymentForSelesaiModal(updated);
+      }
+    } catch {
+      toast("Gagal menyimpan harga final");
+      saveBtn.disabled = false;
+    }
+  };
+}
+
+function showNeedPaymentForSelesaiModal(ord: Order): void {
+  const sisa = orderSisa(ord);
+  const waText = buildOrderWaText(
+    ord,
+    state.settings,
+    state.services,
+    state.dropPoints,
+    "payment"
+  );
+  const waUrl = buildWaUrl(ord.wa, waText);
+  openModal(
+    `
+    <h3>BELUM LUNAS · ${esc(ord.kode)}</h3>
+    <p class="muted" style="margin:6px 0 12px;font-size:13px">
+      Order <strong>${esc(ord.nama)}</strong> masih memiliki sisa pembayaran <strong class="mono">${rp(sisa)}</strong>.
+      Lunasi pembayaran terlebih dahulu sebelum status dinaikkan ke <strong>Selesai</strong>.
+    </p>
+    <div class="acts" style="flex-wrap:wrap">
+      ${
+        waUrl
+          ? `<a class="btn" id="nps-wa" href="${waUrl}" target="_blank" rel="noopener noreferrer">Kirim Tagihan ke WA</a>`
+          : `<button class="btn" id="nps-wa" type="button">Kirim Tagihan ke WA</button>`
+      }
+      <button class="btn sec" id="nps-pay" type="button">Catat Pelunasan</button>
+      <button class="btn sec" id="nps-close" type="button">Tutup</button>
+    </div>
+  `,
+    "500px"
+  );
+  document.getElementById("nps-close")!.onclick = closeModal;
+  document.getElementById("nps-pay")!.onclick = () => {
+    closeModal();
+    showPayModal(ord.id);
+  };
+  document.getElementById("nps-wa")!.onclick = () => {
+    if (!waUrl) {
+      toast("Nomor WA customer tidak valid");
+    } else {
+      toast("Membuka WhatsApp customer dengan template tagihan");
+    }
+  };
+}
+
+function showNeedRefundForSelesaiModal(ord: Order): void {
+  const lebih = Math.abs(orderSisa(ord));
+  const waText = buildOrderWaText(
+    ord,
+    state.settings,
+    state.services,
+    state.dropPoints,
+    "refund"
+  );
+  const waUrl = buildWaUrl(ord.wa, waText);
+  openModal(
+    `
+    <h3>LEBIH BAYAR · ${esc(ord.kode)}</h3>
+    <p class="muted" style="margin:6px 0 12px;font-size:13px">
+      Order <strong>${esc(ord.nama)}</strong> memiliki kelebihan pembayaran <strong class="mono">${rp(lebih)}</strong> akibat perubahan layanan.
+      Konfirmasi ke customer dan catat pengembaliannya sebelum status menjadi <strong>Selesai</strong>.
+    </p>
+    <div class="acts" style="flex-wrap:wrap">
+      ${
+        waUrl
+          ? `<a class="btn" id="nrf-wa" href="${waUrl}" target="_blank" rel="noopener noreferrer">Kirim Info Refund ke WA</a>`
+          : `<button class="btn" id="nrf-wa" type="button">Kirim Info Refund ke WA</button>`
+      }
+      <button class="btn sec" id="nrf-pay" type="button">Catat Pengembalian</button>
+      <button class="btn sec" id="nrf-close" type="button">Tutup</button>
+    </div>
+  `,
+    "500px"
+  );
+  document.getElementById("nrf-close")!.onclick = closeModal;
+  document.getElementById("nrf-pay")!.onclick = () => {
+    closeModal();
+    showRefundModal(ord.id);
+  };
+  document.getElementById("nrf-wa")!.onclick = () => {
+    if (!waUrl) {
+      toast("Nomor WA customer tidak valid");
+    } else {
+      toast("Membuka WhatsApp customer dengan template pengembalian dana");
+    }
+  };
+}
+
+function showSelesaiWaModal(ord: Order): void {
+  const { isDrop, detail } = getOrderLocationInfo(ord, state.dropPoints);
+  const waText = buildOrderWaText(
+    ord,
+    state.settings,
+    state.services,
+    state.dropPoints,
+    "ready"
+  );
+  const waUrl = buildWaUrl(ord.wa, waText);
+  openModal(
+    `
+    <h3>PESANAN SELESAI · ${esc(ord.kode)}</h3>
+    <p class="muted" style="margin:6px 0 12px;font-size:13px">
+      Order <strong>${esc(ord.nama)}</strong> sudah <strong>LUNAS</strong> dan berstatus <strong>Selesai</strong>.<br>
+      ${
+        isDrop
+          ? `Siap diambil di titik drop: <strong>${esc(detail)}</strong>.`
+          : `Siap diantar ke alamat: <strong>${esc(detail)}</strong>.`
+      }
+    </p>
+    <div class="acts" style="flex-wrap:wrap">
+      ${
+        waUrl
+          ? `<a class="btn" id="sel-wa" href="${waUrl}" target="_blank" rel="noopener noreferrer">Kirim Info Selesai ke WA</a>`
+          : `<button class="btn" id="sel-wa" type="button">Kirim Info Selesai ke WA</button>`
+      }
+      <button class="btn sec" id="sel-nota" type="button">Follow Up & Nota</button>
+      <button class="btn sec" id="sel-close" type="button">Tutup</button>
+    </div>
+  `,
+    "500px"
+  );
+  document.getElementById("sel-close")!.onclick = closeModal;
+  document.getElementById("sel-nota")!.onclick = () => {
+    void showNotaModal(ord.id);
+  };
+  document.getElementById("sel-wa")!.onclick = () => {
+    if (!waUrl) {
+      toast("Nomor WA customer tidak valid");
+    } else {
+      toast("Membuka WhatsApp customer");
+    }
+  };
 }
 
 function showActionModal(id: string): void {
@@ -395,12 +736,16 @@ function showActionModal(id: string): void {
     <label for="e-cat">Catatan</label>
     <input id="e-cat" value="${esc(o.cat)}">
 
-    <label>Rincian Sepatu & Harga</label>
+    <label>Rincian Sepatu &amp; Treatment</label>
     <div id="e-items">
       ${items
         .map(
           (it, idx) => `
         <div class="extra-item-box e-row" data-idx="${idx}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+            <strong class="e-row-title" style="font-size:12.5px">Treatment #${idx + 1}</strong>
+            <button class="btn danger sm e-rm-row" type="button" style="${items.length > 1 ? "" : "display:none"}">Batalkan Treatment</button>
+          </div>
           <input class="e-sep" value="${esc(it.sepatu)}" placeholder="Merk / jenis sepatu">
           <div class="row">
             <select class="e-lay">${buildItemServiceOpts(it.layanan, it.harga)}</select>
@@ -410,6 +755,10 @@ function showActionModal(id: string): void {
       `
         )
         .join("")}
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:13px">
+      <span class="muted">Total Harga</span>
+      <strong class="mono" id="e-total-lbl">${rp(items.reduce((a, x) => a + x.harga, 0))}</strong>
     </div>
 
     <div class="acts" style="margin-top:16px">
@@ -426,13 +775,44 @@ function showActionModal(id: string): void {
     "540px"
   );
 
+  const syncEditRows = () => {
+    const rows = document.querySelectorAll("#e-items .e-row");
+    let sum = 0;
+    rows.forEach((row, idx) => {
+      const title = row.querySelector(".e-row-title");
+      if (title) title.textContent = `Treatment #${idx + 1}`;
+      const rmBtn = row.querySelector(".e-rm-row") as HTMLButtonElement | null;
+      if (rmBtn) rmBtn.style.display = rows.length > 1 ? "" : "none";
+      const hrg = row.querySelector(".e-hrg") as HTMLInputElement | null;
+      if (hrg) sum += parseNum(hrg.value);
+    });
+    const totEl = document.getElementById("e-total-lbl");
+    if (totEl) totEl.textContent = rp(sum);
+  };
+
   document.querySelectorAll("#e-items .e-row").forEach((row) => {
     const sel = row.querySelector(".e-lay") as HTMLSelectElement;
     const hrg = row.querySelector(".e-hrg") as HTMLInputElement;
-    hrg.oninput = () => fmtRupiahInput(hrg);
+    const rmBtn = row.querySelector(".e-rm-row") as HTMLButtonElement | null;
+    hrg.oninput = () => {
+      fmtRupiahInput(hrg);
+      syncEditRows();
+    };
     sel.onchange = () => {
       hrg.value = rp(Number(sel.value) || 0);
+      syncEditRows();
     };
+    if (rmBtn) {
+      rmBtn.onclick = () => {
+        if (document.querySelectorAll("#e-items .e-row").length <= 1) {
+          toast("Minimal 1 layanan harus tersisa");
+          return;
+        }
+        row.remove();
+        syncEditRows();
+        toast("Treatment dibatalkan dari daftar — klik Simpan Perubahan untuk menerapkan");
+      };
+    }
   });
   document.getElementById("e-close")!.onclick = closeModal;
 
@@ -569,11 +949,30 @@ export function bindOrderList(rerender: () => void): void {
     };
   });
 
-  document.querySelectorAll<HTMLButtonElement>("[data-adv]").forEach((btn) => {
+  bindOrderCardActions(document, rerender);
+}
+
+export function bindOrderCardActions(
+  scope: ParentNode,
+  onAfterAction?: () => void
+): void {
+  scope.querySelectorAll<HTMLButtonElement>("[data-adv]").forEach((btn) => {
     btn.onclick = async () => {
       const id = btn.dataset.adv!;
       const ord = state.orders.find((x) => x.id === id);
       if (!ord) return;
+      if (ord.status === "Dicuci" && orderItems(ord).some((x) => x.harga <= 0)) {
+        showFinalPriceForSelesaiModal(ord, onAfterAction);
+        return;
+      }
+      if (ord.status === "Dicuci" && orderSisa(ord) > 0) {
+        showNeedPaymentForSelesaiModal(ord);
+        return;
+      }
+      if (ord.status === "Dicuci" && orderSisa(ord) < 0) {
+        showNeedRefundForSelesaiModal(ord);
+        return;
+      }
       if (ord.status === "Selesai" && orderSisa(ord) <= 0) {
         const ok = await confirmModal({
           title: `Konfirmasi Pengambilan`,
@@ -586,10 +985,14 @@ export function bindOrderList(rerender: () => void): void {
       btn.disabled = true;
       try {
         const next = await advanceOrderStatus(id);
+        onAfterAction?.();
         await showStageTransition(prevStatus, next, ord.kode, ord.nama, 2500);
         toast(`Status: ${next}`);
         if (next === "Dicuci") {
           void showNotaModal(id);
+        } else if (next === "Selesai") {
+          const fresh = state.orders.find((x) => x.id === id) || { ...ord, status: "Selesai" };
+          showSelesaiWaModal(fresh);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Gagal mengubah status";
@@ -599,15 +1002,52 @@ export function bindOrderList(rerender: () => void): void {
     };
   });
 
-  document.querySelectorAll<HTMLButtonElement>("[data-pay]").forEach((btn) => {
-    btn.onclick = () => showPayModal(btn.dataset.pay!);
+  scope.querySelectorAll<HTMLButtonElement>("[data-pay]").forEach((btn) => {
+    btn.onclick = () => {
+      onAfterAction?.();
+      showPayModal(btn.dataset.pay!);
+    };
   });
 
-  document.querySelectorAll<HTMLButtonElement>("[data-nota]").forEach((btn) => {
-    btn.onclick = () => showNotaModal(btn.dataset.nota!);
+  scope.querySelectorAll<HTMLButtonElement>("[data-refund]").forEach((btn) => {
+    btn.onclick = () => {
+      onAfterAction?.();
+      showRefundModal(btn.dataset.refund!);
+    };
   });
 
-  document.querySelectorAll<HTMLButtonElement>("[data-menu]").forEach((btn) => {
-    btn.onclick = () => showActionModal(btn.dataset.menu!);
+  scope.querySelectorAll<HTMLButtonElement>("[data-nota]").forEach((btn) => {
+    btn.onclick = () => {
+      onAfterAction?.();
+      void showNotaModal(btn.dataset.nota!);
+    };
+  });
+
+  scope.querySelectorAll<HTMLButtonElement>("[data-remind]").forEach((btn) => {
+    btn.onclick = () => {
+      const ord = state.orders.find((x) => x.id === btn.dataset.remind);
+      if (!ord) return;
+      const text = buildOrderWaText(
+        ord,
+        state.settings,
+        state.services,
+        state.dropPoints,
+        "pickup_reminder"
+      );
+      const url = buildWaUrl(ord.wa, text);
+      if (!url) {
+        toast("Nomor WA customer tidak valid");
+        return;
+      }
+      window.open(url, "_blank", "noopener,noreferrer");
+      toast("Membuka WhatsApp pengingat pengambilan");
+    };
+  });
+
+  scope.querySelectorAll<HTMLButtonElement>("[data-menu]").forEach((btn) => {
+    btn.onclick = () => {
+      onAfterAction?.();
+      showActionModal(btn.dataset.menu!);
+    };
   });
 }

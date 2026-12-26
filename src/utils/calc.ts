@@ -8,6 +8,7 @@ import type {
   Settings,
 } from "../types";
 import { ymd } from "./format";
+import { calcHppItemsTotal, getEffectiveHppItems } from "./hpp-seed";
 
 export const ORDER_FLOW = ["Masuk", "Dicuci", "Selesai", "Diambil"] as const;
 
@@ -57,12 +58,17 @@ export function orderEstimasiHari(items: OrderItem[], services: Service[]): numb
   }, 1);
 }
 
+/** Hitung tanggal deadline: pengerjaan dihitung mulai besok (H+1) ditambah estimasi hari layanan. */
+export function calcDeadlineFromStart(startIsoOrYmd: string, estimasiHari: number): string {
+  return addDaysYmd(startIsoOrYmd, 1 + Math.max(1, estimasiHari));
+}
+
 export function orderDeadline(o: Order, services: Service[]): string {
   if (o.deadline && /^\d{4}-\d{2}-\d{2}$/.test(o.deadline)) {
     return o.deadline;
   }
   const days = orderEstimasiHari(orderItems(o), services);
-  return addDaysYmd(o.masuk, days);
+  return calcDeadlineFromStart(o.masuk, days);
 }
 
 export type UrgencyLevel = "overdue" | "danger" | "warn" | "new" | "normal" | "done";
@@ -180,14 +186,18 @@ export interface PeriodReport {
   pasang: number;
   nok: number;
   met: Record<string, number>;
-  lay: Record<string, { n: number; t: number }>;
+  holders: Record<string, number>;
+  lay: Record<string, { n: number; t: number; hpp: number }>;
   om: number;
   bb: number;
   tk: number;
   hpp: number;
+  hppReal: number;
   expTot: number;
   lb: number;
   fin: number;
+  kas: number;
+  netDist: number;
   fj: number;
   ay: number;
   dn: PayrollStatus;
@@ -208,7 +218,8 @@ export function calcPeriodReport(
   settings: Settings,
   payrollMap: Record<string, PayrollStatus>,
   P: PeriodRange,
-  employees: Employee[] = []
+  employees: Employee[] = [],
+  services: Service[] = []
 ): PeriodReport {
   const active = orders.filter((o) => o.status !== "Dibatalkan");
   const inRange = (iso: string | null | undefined) => {
@@ -236,16 +247,31 @@ export function calcPeriodReport(
   const pasang = oi.reduce((a, o) => a + orderItems(o).length, 0);
 
   const met: Record<string, number> = {};
+  const holders: Record<string, number> = {};
   pay.forEach((p) => {
     met[p.met] = (met[p.met] || 0) + p.jml;
+    const h = (p.pemegang || "Kas CSC").trim() || "Kas CSC";
+    holders[h] = (holders[h] || 0) + p.jml;
   });
 
-  const lay: Record<string, { n: number; t: number }> = {};
+  const lay: Record<string, { n: number; t: number; hpp: number }> = {};
+  let hppReal = 0;
   oi.forEach((o) => {
     orderItems(o).forEach((x) => {
-      const r = lay[x.layanan] || (lay[x.layanan] = { n: 0, t: 0 });
+      const r = lay[x.layanan] || (lay[x.layanan] = { n: 0, t: 0, hpp: 0 });
       r.n++;
       r.t += x.harga;
+      const svc = services.find(
+        (s) => s.nama.toLowerCase() === (x.layanan || "").toLowerCase()
+      );
+      const itemHpp =
+        svc?.hpp && svc.hpp > 0
+          ? svc.hpp
+          : svc
+          ? calcHppItemsTotal(getEffectiveHppItems(svc))
+          : 0;
+      r.hpp += itemHpp;
+      hppReal += itemHpp;
     });
   });
 
@@ -284,8 +310,11 @@ export function calcPeriodReport(
     fin = lb - expTot;
   }
 
-  const fj = Math.floor((fin * settings.bagi_f) / 100);
-  const ay = fin - fj;
+  const kasPct = Math.max(0, Math.min(100, settings.bagi_kas || 0));
+  const kas = fin > 0 && kasPct > 0 ? Math.floor((fin * kasPct) / 100) : 0;
+  const netDist = fin - kas;
+  const fj = Math.floor((netDist * settings.bagi_f) / 100);
+  const ay = netDist - fj;
 
   return {
     P,
@@ -299,14 +328,18 @@ export function calcPeriodReport(
     pasang,
     nok: ok.length,
     met,
+    holders,
     lay,
     om,
     bb,
     tk,
     hpp,
+    hppReal,
     expTot,
     lb,
     fin,
+    kas,
+    netDist,
     fj,
     ay,
     dn,

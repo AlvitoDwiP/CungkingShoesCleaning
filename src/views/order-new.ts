@@ -3,13 +3,28 @@ import type { OrderItem, PaymentMethod, RouteId } from "../types";
 import { toast } from "../ui/toast";
 import { esc, fmtRupiahInput, parseNum, rp, tglShort, ymd } from "../utils/format";
 import type { BookingPrefill } from "../utils/booking-prefill";
-import { addDaysYmd, orderEstimasiHari } from "../utils/calc";
-import { showNotaModal } from "./order-list";
+import { calcDeadlineFromStart, orderEstimasiHari } from "../utils/calc";
+import { clearDraft, loadDraft, saveDraft } from "../utils/draft";
+import { showApprovedNotaAndWaModal } from "../ui/notifications";
+
+const ORDER_NEW_DRAFT_KEY = "csc-draft-order-new";
+
+interface OrderNewDraft {
+  nama: string;
+  wa: string;
+  isDropMode: boolean;
+  alamat: string;
+  dropPoint: string;
+  cat: string;
+  dp: string;
+  met: PaymentMethod;
+  items: Array<{ sepatu: string; layanan: string; harga: number; khusus: boolean }>;
+}
 
 function serviceOptionsHtml(selectedName?: string): string {
   const active = state.services.filter((s) => s.aktif);
   if (!active.length) {
-    return `<option value="0">Layanan Default</option>`;
+    return `<option value="0">Treatment Default</option>`;
   }
   return active
     .map(
@@ -54,7 +69,7 @@ function createShoeRowHtml(
 
       <div class="row shoe-svc-row">
         <div>
-          <label>Layanan *</label>
+          <label>Treatment *</label>
           <select class="xl">${serviceOptionsHtml(svcName)}</select>
         </div>
         <div>
@@ -112,7 +127,7 @@ export function renderOrderNew(): string {
         <!-- Card dalam card untuk Merk Sepatu & Layanan -->
         <div class="shoe-card">
           <div class="shoe-card-head">
-            <strong>Sepatu &amp; Layanan</strong>
+            <strong>Sepatu &amp; Treatment</strong>
             <div class="muted" style="text-align:right">
               <span>Total: <b class="mono" id="f-total-lbl">${rp(firstSvc?.harga ?? 0)}</b></span>
               <span style="margin-left:10px">Est. Selesai: <b class="mono" id="f-dl-lbl">-</b></span>
@@ -128,9 +143,9 @@ export function renderOrderNew(): string {
 
         <div class="pay-section">
           <div class="pay-sec-head">
-            <label for="f-dp" style="margin:0">Pembayaran Sekarang (Bisa Rp0 / DP / Lunas)</label>
+            <label for="f-dp" style="margin:0">Pembayaran Sekarang (Bisa Bayar Nanti / DP / Lunas)</label>
             <div class="pill-tabs">
-              <button type="button" class="pill-tab" id="btn-pay-zero">Rp0 (Belum Bayar)</button>
+              <button type="button" class="pill-tab active" id="btn-pay-zero">Bayar Nanti</button>
               <button type="button" class="pill-tab" id="btn-pay-dp50">DP 50%</button>
               <button type="button" class="pill-tab" id="btn-pay-full">Lunas</button>
             </div>
@@ -139,12 +154,19 @@ export function renderOrderNew(): string {
             <div>
               <input id="f-dp" class="mono" inputmode="numeric" value="Rp0">
             </div>
-            <div>
-              <select id="f-met" aria-label="Metode pembayaran">
-                <option value="Tunai">Tunai</option>
-                <option value="Transfer">Transfer</option>
-                <option value="QRIS">QRIS</option>
-              </select>
+            <div id="f-met-wrap" style="display:none">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <select id="f-met" aria-label="Metode pembayaran">
+                  <option value="Tunai">Tunai</option>
+                  <option value="Transfer">Transfer</option>
+                  <option value="QRIS">QRIS</option>
+                </select>
+                <select id="f-pemegang" aria-label="Pemegang dana">
+                  <option value="Kas CSC">Kas CSC</option>
+                  <option value="Fajrin">Fajrin</option>
+                  <option value="Ayong">Ayong</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -182,8 +204,8 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
     const dlLbl = document.getElementById("f-dl-lbl");
     if (dlLbl) {
       const days = orderEstimasiHari(chosenItems, state.services);
-      const dlYmd = addDaysYmd(ymd(new Date()), days);
-      dlLbl.textContent = `${tglShort(dlYmd)} (${days}h)`;
+      const dlYmd = calcDeadlineFromStart(ymd(new Date()), days);
+      dlLbl.textContent = `${tglShort(dlYmd)} (${days} hari)`;
     }
     return sum;
   };
@@ -195,7 +217,49 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
     });
   };
 
+  const metWrap = document.getElementById("f-met-wrap");
+  const btnZero = document.getElementById("btn-pay-zero");
+  const btnDp50 = document.getElementById("btn-pay-dp50");
+  const btnFull = document.getElementById("btn-pay-full");
+  const namaEl = document.getElementById("f-nama") as HTMLInputElement | null;
+  const waEl = document.getElementById("f-wa") as HTMLInputElement | null;
+  const catEl = document.getElementById("f-cat") as HTMLInputElement | null;
+  const metEl = document.getElementById("f-met") as HTMLSelectElement | null;
+  const btnModeAlamat = document.getElementById("btn-mode-alamat");
+  const btnModeDrop = document.getElementById("btn-mode-drop");
+  const alamatInput = document.getElementById("f-alamat") as HTMLInputElement | null;
+  const dropSelect = document.getElementById("f-drop") as HTMLSelectElement | null;
+  let isDropMode = false;
+
+  const persistOrderDraft = () => {
+    const items: OrderNewDraft["items"] = [];
+    rowsContainer.querySelectorAll(".shoe-row").forEach((r) => {
+      const xs = r.querySelector(".xs") as HTMLInputElement | null;
+      const xl = r.querySelector(".xl") as HTMLSelectElement | null;
+      const xh = r.querySelector(".xh") as HTMLInputElement | null;
+      const sw = r.querySelector(".sw-khusus") as HTMLInputElement | null;
+      items.push({
+        sepatu: xs?.value || "",
+        layanan: xl?.selectedOptions[0]?.text || "",
+        harga: parseNum(xh?.value || "0"),
+        khusus: Boolean(sw?.checked),
+      });
+    });
+    saveDraft(ORDER_NEW_DRAFT_KEY, {
+      nama: namaEl?.value || "",
+      wa: waEl?.value || "",
+      isDropMode,
+      alamat: alamatInput?.value || "",
+      dropPoint: dropSelect?.value || "",
+      cat: catEl?.value || "",
+      dp: dpEl?.value || "Rp0",
+      met: (metEl?.value as PaymentMethod) || "Tunai",
+      items,
+    } satisfies OrderNewDraft);
+  };
+
   const bindRow = (row: Element) => {
+    const xs = row.querySelector(".xs") as HTMLInputElement;
     const sel = row.querySelector(".xl") as HTMLSelectElement;
     const hrg = row.querySelector(".xh") as HTMLInputElement;
     const swKhusus = row.querySelector(".sw-khusus") as HTMLInputElement;
@@ -206,15 +270,19 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
       calcTotal();
     };
 
+    xs.oninput = () => persistOrderDraft();
+
     sel.onchange = () => {
       if (!swKhusus.checked) {
         applyNormalPrice();
       }
+      persistOrderDraft();
     };
 
     hrg.oninput = () => {
       fmtRupiahInput(hrg);
       calcTotal();
+      persistOrderDraft();
     };
 
     swKhusus.onchange = () => {
@@ -226,6 +294,7 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
         hrg.readOnly = true;
         applyNormalPrice();
       }
+      persistOrderDraft();
     };
 
     if (rmBtn) {
@@ -233,26 +302,46 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
         row.remove();
         renumberRows();
         calcTotal();
+        persistOrderDraft();
       };
     }
   };
 
   rowsContainer.querySelectorAll(".shoe-row").forEach(bindRow);
 
+  const syncPayUi = () => {
+    const dp = dpEl ? parseNum(dpEl.value) : 0;
+    const tot = calcTotal();
+    if (metWrap) metWrap.style.display = dp > 0 ? "" : "none";
+    btnZero?.classList.toggle("active", dp <= 0);
+    btnDp50?.classList.toggle("active", dp > 0 && dp < tot);
+    btnFull?.classList.toggle("active", tot > 0 && dp >= tot);
+  };
+
   if (dpEl) {
-    dpEl.oninput = () => fmtRupiahInput(dpEl);
+    dpEl.oninput = () => {
+      fmtRupiahInput(dpEl);
+      syncPayUi();
+      persistOrderDraft();
+    };
   }
 
-  document.getElementById("btn-pay-zero")?.addEventListener("click", () => {
+  btnZero?.addEventListener("click", () => {
     if (dpEl) dpEl.value = "Rp0";
+    syncPayUi();
+    persistOrderDraft();
   });
-  document.getElementById("btn-pay-dp50")?.addEventListener("click", () => {
+  btnDp50?.addEventListener("click", () => {
     const tot = calcTotal();
     if (dpEl) dpEl.value = rp(Math.floor(tot / 2));
+    syncPayUi();
+    persistOrderDraft();
   });
-  document.getElementById("btn-pay-full")?.addEventListener("click", () => {
+  btnFull?.addEventListener("click", () => {
     const tot = calcTotal();
     if (dpEl) dpEl.value = rp(tot);
+    syncPayUi();
+    persistOrderDraft();
   });
 
   const addBtn = document.getElementById("btn-add-item");
@@ -274,14 +363,9 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
       rowsContainer.appendChild(newRow);
       bindRow(newRow);
       calcTotal();
+      persistOrderDraft();
     };
   }
-
-  const btnModeAlamat = document.getElementById("btn-mode-alamat");
-  const btnModeDrop = document.getElementById("btn-mode-drop");
-  const alamatInput = document.getElementById("f-alamat") as HTMLInputElement | null;
-  const dropSelect = document.getElementById("f-drop") as HTMLSelectElement | null;
-  let isDropMode = false;
 
   const setLocMode = (drop: boolean) => {
     isDropMode = drop;
@@ -290,15 +374,19 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
     if (alamatInput) alamatInput.style.display = drop ? "none" : "";
     if (dropSelect) dropSelect.style.display = drop ? "" : "none";
   };
-  if (btnModeAlamat) btnModeAlamat.onclick = () => setLocMode(false);
-  if (btnModeDrop) btnModeDrop.onclick = () => setLocMode(true);
+  if (btnModeAlamat) btnModeAlamat.onclick = () => { setLocMode(false); persistOrderDraft(); };
+  if (btnModeDrop) btnModeDrop.onclick = () => { setLocMode(true); persistOrderDraft(); };
+
+  namaEl?.addEventListener("input", persistOrderDraft);
+  waEl?.addEventListener("input", persistOrderDraft);
+  alamatInput?.addEventListener("input", persistOrderDraft);
+  dropSelect?.addEventListener("change", persistOrderDraft);
+  catEl?.addEventListener("input", persistOrderDraft);
+  metEl?.addEventListener("change", persistOrderDraft);
 
   if (pendingPrefill) {
     const pre = pendingPrefill;
     pendingPrefill = null;
-    const namaEl = document.getElementById("f-nama") as HTMLInputElement | null;
-    const waEl = document.getElementById("f-wa") as HTMLInputElement | null;
-    const catEl = document.getElementById("f-cat") as HTMLInputElement | null;
     if (namaEl) namaEl.value = pre.nama;
     if (waEl) waEl.value = pre.wa;
     if (catEl && pre.cat) catEl.value = pre.cat;
@@ -328,10 +416,42 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
       const full = calcTotal();
       dpEl.value = rp(full);
     }
+    syncPayUi();
     if (window.location.search.includes("b=")) {
       window.history.replaceState(null, "", "/admin/order-baru");
     }
     toast("Data booking customer otomatis terisi");
+  } else {
+    const draft = loadDraft<OrderNewDraft>(ORDER_NEW_DRAFT_KEY);
+    if (draft) {
+      if (namaEl) namaEl.value = draft.nama || "";
+      if (waEl) waEl.value = draft.wa || "";
+      if (catEl) catEl.value = draft.cat || "";
+      setLocMode(Boolean(draft.isDropMode));
+      if (alamatInput) alamatInput.value = draft.alamat || "";
+      if (dropSelect && draft.dropPoint) dropSelect.value = draft.dropPoint;
+      if (metEl && draft.met) metEl.value = draft.met;
+      if (Array.isArray(draft.items) && draft.items.length > 0) {
+        rowsContainer.innerHTML = "";
+        draft.items.forEach((it, idx) => {
+          const wrap = document.createElement("div");
+          wrap.innerHTML = createShoeRowHtml(idx, it.layanan, it.harga);
+          const row = wrap.firstElementChild!;
+          const xs = row.querySelector(".xs") as HTMLInputElement | null;
+          const sw = row.querySelector(".sw-khusus") as HTMLInputElement | null;
+          const xh = row.querySelector(".xh") as HTMLInputElement | null;
+          if (xs) xs.value = it.sepatu || "";
+          if (sw && it.khusus) {
+            sw.checked = true;
+            if (xh) xh.readOnly = false;
+          }
+          rowsContainer.appendChild(row);
+          bindRow(row);
+        });
+      }
+      if (dpEl && draft.dp) dpEl.value = draft.dp;
+      syncPayUi();
+    }
   }
 
   const saveBtn = document.getElementById("btn-save-order") as HTMLButtonElement | null;
@@ -370,7 +490,7 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
         return toast("Merk / jenis sepatu wajib diisi");
       }
       if (items.some((x) => !x.layanan)) {
-        return toast("Layanan wajib dipilih");
+        return toast("Treatment wajib dipilih");
       }
 
       const total = items.reduce((a, x) => a + x.harga, 0);
@@ -393,10 +513,12 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
           cat: (document.getElementById("f-cat") as HTMLInputElement).value.trim(),
           dp,
           met: (document.getElementById("f-met") as HTMLSelectElement).value as PaymentMethod,
+          pemegang: (document.getElementById("f-pemegang") as HTMLSelectElement)?.value || "Kas CSC",
         });
-        toast(`Order ${created.kode} tersimpan`);
+        clearDraft(ORDER_NEW_DRAFT_KEY);
+        toast(`Order ${created.kode} masuk tahap Dicuci`);
         onSaved("list");
-        showNotaModal(created.id);
+        await showApprovedNotaAndWaModal(created, "ORDER MASUK & DICUCI");
       } catch (err) {
         toast(err instanceof Error ? err.message : "Gagal menyimpan order");
         saveBtn.disabled = false;

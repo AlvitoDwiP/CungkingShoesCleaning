@@ -1,36 +1,52 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
+  getDoc,
   onSnapshot,
   runTransaction,
   setDoc,
+  updateDoc,
   writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "./firebase";
 import type {
+  BookingPayChoice,
+  CustomerBooking,
   DropPoint,
   Employee,
   Expense,
+  InstallmentItem,
+  InvestmentItem,
   Order,
   OrderItem,
   Payment,
   PayrollStatus,
   PublicCatalog,
+  PublicTracking,
   Service,
   Settings,
 } from "./types";
-import { ORDER_FLOW, orderDeadline, orderSisa, serviceEstimasi } from "./utils/calc";
+import { ORDER_FLOW, calcDeadlineFromStart, orderDeadline, orderDibayar, orderEstimasiHari, orderItems, orderSisa, serviceEstimasi } from "./utils/calc";
 import { ymd } from "./utils/format";
+import { calcHppItemsTotal, getSeedHppItemsForService } from "./utils/hpp-seed";
+import {
+  SPREADSHEET_EXPENSES,
+  SPREADSHEET_INSTALLMENTS,
+  SPREADSHEET_INVESTMENTS,
+  SPREADSHEET_SERVICE_HPP,
+} from "./utils/spreadsheet-seed";
 
 export const DEFAULT_SETTINGS: Settings = {
   id: "global",
-  per_sd: 12,
-  per_ed: 11,
+  per_sd: 13,
+  per_ed: 12,
   bagi_bahan: 16.66,
   bagi_tk: 26.67,
   bagi_f: 50,
+  bagi_kas: 10,
   bagi_basis: "terima",
   expense_mode: "after_hpp",
   rekening_bca: "BCA 1801552582 a.n. Sahrul Ihza Syahbana",
@@ -59,20 +75,21 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 const SEED_SERVICES: Array<[string, number, number]> = [
-  ["Fast Clean", 35000, 1],
-  ["Deep Clean", 50000, 3],
-  ["Unyellowing", 75000, 4],
+  ["Deep Clean", 30000, 3],
+  ["Fast Clean", 40000, 1],
+  ["Unyellowing", 10000, 4],
+  ["Unyellowing Deep Clean", 40000, 4],
+  ["Slippers/Flat Shoes", 25000, 3],
+  ["Suede Deep Clean", 40000, 3],
+  ["Leather Deep Clean", 40000, 3],
+  ["Big Shoes", 40000, 3],
+  ["Cuci Topi", 15000, 2],
+  ["M Bag Deep Clean", 25000, 3],
+  ["L Bag Deep Clean", 35000, 4],
+  ["XL Bag Deep Clean", 45000, 4],
+  ["Reglue Minor", 20000, 3],
+  ["Reglue", 55000, 4],
   ["Repaint", 150000, 5],
-  ["Reglue", 60000, 4],
-  ["Big Shoes", 0, 3],
-  ["Slippers/Flat Shoes", 0, 3],
-  ["Leather Deep Clean", 0, 3],
-  ["Cuci Topi", 0, 2],
-  ["Suede Deep Clean", 0, 3],
-  ["XL Bag Deep Clean", 0, 4],
-  ["L Bag Deep Clean", 0, 4],
-  ["M Bag Deep Clean", 0, 3],
-  ["Unyellowing Deep Clean", 0, 4],
 ];
 
 const SEED_DROP_POINTS: string[] = ["Gym", "Barbershop", "Coffee Shop"];
@@ -97,9 +114,12 @@ export const DEFAULT_PUBLIC_CATALOG: PublicCatalog = {
 
 export interface AppState {
   orders: Order[];
+  bookings: CustomerBooking[];
   services: Service[];
   dropPoints: DropPoint[];
   expenses: Expense[];
+  installments: InstallmentItem[];
+  investments: InvestmentItem[];
   employees: Employee[];
   payroll: Record<string, PayrollStatus>;
   settings: Settings;
@@ -110,9 +130,12 @@ export interface AppState {
 
 export const state: AppState = {
   orders: [],
+  bookings: [],
   services: [],
   dropPoints: [],
   expenses: [],
+  installments: [],
+  investments: [],
   employees: [],
   payroll: {},
   settings: { ...DEFAULT_SETTINGS },
@@ -123,15 +146,20 @@ export const state: AppState = {
 
 let unsubs: Unsubscribe[] = [];
 let publicUnsub: Unsubscribe | null = null;
+let devSyncTimer: number | null = null;
 let seededServices = false;
 let seededDropPoints = false;
 let localListener: (() => void) | null = null;
 
 const LS_KEYS = {
   orders: "csc-v2-orders",
+  bookings: "csc-v2-bookings",
+  tracking: "csc-v2-tracking",
   services: "csc-v2-services",
   dropPoints: "csc-v2-drop-points",
   expenses: "csc-v2-expenses",
+  installments: "csc-v2-installments",
+  investments: "csc-v2-investments",
   employees: "csc-v2-employees",
   payroll: "csc-v2-payroll",
   settings: "csc-v2-settings",
@@ -158,9 +186,60 @@ function notifyLocal(): void {
   if (!db && localListener) localListener();
 }
 
+function pushDevSync(payload: Record<string, unknown>): void {
+  if (!import.meta.env?.DEV || db) return;
+  void fetch("/__local-sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).catch(() => { });
+}
+
+async function pullDevSync(): Promise<void> {
+  if (!import.meta.env?.DEV || db) return;
+  try {
+    const res = await fetch("/__local-sync");
+    if (!res.ok) return;
+    const data = (await res.json()) as {
+      bookings?: CustomerBooking[];
+      tracking?: Record<string, PublicTracking>;
+    };
+    let changed = false;
+    if (Array.isArray(data.bookings) && data.bookings.length > 0) {
+      const mergedMap = new Map<string, CustomerBooking>();
+      // Server list is authoritative for cross-device submissions
+      data.bookings.forEach((b) => mergedMap.set(b.id, b));
+      state.bookings.forEach((b) => {
+        if (!mergedMap.has(b.id)) mergedMap.set(b.id, b);
+      });
+      const merged = applyFifoBuktiLocal(Array.from(mergedMap.values()));
+      if (JSON.stringify(merged) !== JSON.stringify(state.bookings)) {
+        state.bookings = merged;
+        writeLS(LS_KEYS.bookings, merged);
+        changed = true;
+      }
+    }
+    if (data.tracking && Object.keys(data.tracking).length > 0) {
+      const curMap = readLS<Record<string, PublicTracking>>(LS_KEYS.tracking, {});
+      const nextMap = { ...curMap, ...data.tracking };
+      if (JSON.stringify(nextMap) !== JSON.stringify(curMap)) {
+        writeLS(LS_KEYS.tracking, nextMap);
+        changed = true;
+      }
+    }
+    if (changed) notifyLocal();
+  } catch {
+    // ignore dev sync errors
+  }
+}
+
 export function stopSubscriptions(): void {
   unsubs.forEach((u) => u());
   unsubs = [];
+  if (devSyncTimer !== null) {
+    window.clearInterval(devSyncTimer);
+    devSyncTimer = null;
+  }
 }
 
 export function getPublicCatalog(): PublicCatalog {
@@ -176,10 +255,17 @@ export function getPublicCatalog(): PublicCatalog {
           nama: s.nama,
           harga: s.harga,
           estimasi_hari: serviceEstimasi(s),
+          ...(s.gambar ? { gambar: s.gambar } : {}),
         })),
       dropPoints: state.dropPoints
         .filter((d) => d.aktif)
-        .map((d) => ({ id: d.id, nama: d.nama, ...(d.alamat ? { alamat: d.alamat } : {}) })),
+        .map((d) => ({
+          id: d.id,
+          nama: d.nama,
+          ...(d.alamat ? { alamat: d.alamat } : {}),
+          ...(d.gambar ? { gambar: d.gambar } : {}),
+          ...(d.maps_url ? { maps_url: d.maps_url } : {}),
+        })),
       wa_admin: (state.settings.wa_admin || "").trim(),
       rekening_accounts: accounts,
       qris_img: state.settings.nota_qris_img || "",
@@ -202,14 +288,65 @@ export function subscribePublicCatalog(onUpdate: () => void): void {
         onUpdate();
       }
     },
-    () => {}
+    () => { }
   );
 }
 
 export async function syncPublicCatalog(): Promise<void> {
   if (!db) return;
   const payload = getPublicCatalog();
-  await setDoc(doc(db, "public", "catalog"), payload).catch(() => {});
+  await setDoc(doc(db, "public", "catalog"), payload).catch(() => { });
+}
+
+const SHEET_SVC_SYNC_KEY = "csc-v2-svc-sheet-sync-v2";
+
+async function syncServicesWithSheetOnce(): Promise<void> {
+  try {
+    if (localStorage.getItem(SHEET_SVC_SYNC_KEY) === "1") return;
+    localStorage.setItem(SHEET_SVC_SYNC_KEY, "1");
+  } catch {
+    return;
+  }
+
+  const byName = new Map(
+    state.services.map((s) => [s.nama.trim().toLowerCase(), s])
+  );
+  for (let idx = 0; idx < SEED_SERVICES.length; idx++) {
+    const [nama, harga, estimasi_hari] = SEED_SERVICES[idx];
+    const existing = byName.get(nama.toLowerCase());
+    const seedItems = getSeedHppItemsForService(nama);
+    const targetHpp = seedItems.length
+      ? calcHppItemsTotal(seedItems)
+      : SPREADSHEET_SERVICE_HPP[nama] || 0;
+
+    if (!existing) {
+      await saveService({
+        id: `svc_${String(idx + 1).padStart(2, "0")}`,
+        nama,
+        harga,
+        estimasi_hari,
+        aktif: true,
+        urutan: idx + 1,
+        ...(targetHpp > 0 ? { hpp: targetHpp } : {}),
+        ...(seedItems.length ? { hpp_items: seedItems } : {}),
+      });
+    } else {
+      const needPrice = existing.harga !== harga;
+      const needHppItems =
+        seedItems.length > 0 &&
+        (!existing.hpp_items || existing.hpp_items.length === 0);
+      const needHpp = targetHpp > 0 && (!existing.hpp || existing.hpp <= 0);
+      if (needPrice || needHppItems || needHpp) {
+        await saveService({
+          ...existing,
+          harga,
+          estimasi_hari: existing.estimasi_hari ?? estimasi_hari,
+          ...(targetHpp > 0 && needHpp ? { hpp: targetHpp } : {}),
+          ...(needHppItems ? { hpp_items: seedItems } : {}),
+        });
+      }
+    }
+  }
 }
 
 export function startSubscriptions(onUpdate: () => void): void {
@@ -242,17 +379,22 @@ export function startSubscriptions(onUpdate: () => void): void {
     }
     let svcs = readLS<Service[]>(LS_KEYS.services, []);
     if (!svcs.length) {
-      svcs = SEED_SERVICES.map(([nama, harga, estimasi_hari], idx) => ({
-        id: `svc_${String(idx + 1).padStart(2, "0")}`,
-        nama,
-        harga,
-        estimasi_hari,
-        aktif: true,
-        urutan: idx + 1,
-      }));
+      svcs = SEED_SERVICES.map(([nama, harga, estimasi_hari], idx) => {
+        const hpp = SPREADSHEET_SERVICE_HPP[nama];
+        return {
+          id: `svc_${String(idx + 1).padStart(2, "0")}`,
+          nama,
+          harga,
+          ...(hpp ? { hpp } : {}),
+          estimasi_hari,
+          aktif: true,
+          urutan: idx + 1,
+        };
+      });
       writeLS(LS_KEYS.services, svcs);
     }
     state.services = svcs.sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
+    void syncServicesWithSheetOnce();
     let dps = readLS<DropPoint[]>(LS_KEYS.dropPoints, []);
     if (!dps.length) {
       dps = SEED_DROP_POINTS.map((nama, idx) => ({
@@ -264,9 +406,29 @@ export function startSubscriptions(onUpdate: () => void): void {
       writeLS(LS_KEYS.dropPoints, dps);
     }
     state.dropPoints = dps.sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
-    state.expenses = readLS<Expense[]>(LS_KEYS.expenses, []).sort((a, b) =>
-      b.tanggal.localeCompare(a.tanggal)
+    state.bookings = readLS<CustomerBooking[]>(LS_KEYS.bookings, []).sort((a, b) =>
+      b.created_at.localeCompare(a.created_at)
     );
+    let exps = readLS<Expense[]>(LS_KEYS.expenses, []);
+    if (!exps.length) {
+      exps = [...SPREADSHEET_EXPENSES];
+      writeLS(LS_KEYS.expenses, exps);
+    }
+    state.expenses = exps.sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+
+    let cics = readLS<InstallmentItem[]>(LS_KEYS.installments, []);
+    if (!cics.length) {
+      cics = [...SPREADSHEET_INSTALLMENTS];
+      writeLS(LS_KEYS.installments, cics);
+    }
+    state.installments = cics.sort((a, b) => a.jatuh_tempo - b.jatuh_tempo);
+
+    let invs = readLS<InvestmentItem[]>(LS_KEYS.investments, []);
+    if (!invs.length) {
+      invs = [...SPREADSHEET_INVESTMENTS];
+      writeLS(LS_KEYS.investments, invs);
+    }
+    state.investments = invs.sort((a, b) => b.created_at.localeCompare(a.created_at));
     state.employees = readLS<Employee[]>(LS_KEYS.employees, []).sort((a, b) =>
       a.nama.localeCompare(b.nama)
     );
@@ -278,6 +440,12 @@ export function startSubscriptions(onUpdate: () => void): void {
     state.syncStatus = "local";
     state.loaded = true;
     onUpdate();
+    if (import.meta.env?.DEV) {
+      void pullDevSync();
+      devSyncTimer = window.setInterval(() => {
+        void pullDevSync();
+      }, 3500);
+    }
     return;
   }
   const firestore = db;
@@ -320,6 +488,7 @@ export function startSubscriptions(onUpdate: () => void): void {
       state.services = snap.docs
         .map((d) => d.data() as Service)
         .sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
+      void syncServicesWithSheetOnce();
       onUpdate();
     },
     () => { }
@@ -398,7 +567,40 @@ export function startSubscriptions(onUpdate: () => void): void {
     () => { }
   );
 
-  unsubs = [u1, u2, u3, u4, u5, u6, u7];
+  const u8 = onSnapshot(
+    collection(firestore, "bookings"),
+    (snap) => {
+      state.bookings = snap.docs
+        .map((d) => d.data() as CustomerBooking)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      onUpdate();
+    },
+    () => { }
+  );
+
+  const u9 = onSnapshot(
+    collection(firestore, "installments"),
+    (snap) => {
+      state.installments = snap.docs
+        .map((d) => d.data() as InstallmentItem)
+        .sort((a, b) => a.jatuh_tempo - b.jatuh_tempo);
+      onUpdate();
+    },
+    () => { }
+  );
+
+  const u10 = onSnapshot(
+    collection(firestore, "investments"),
+    (snap) => {
+      state.investments = snap.docs
+        .map((d) => d.data() as InvestmentItem)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      onUpdate();
+    },
+    () => { }
+  );
+
+  unsubs = [u1, u2, u3, u4, u5, u6, u7, u8, u9, u10];
 }
 
 function sanitizeOrder(o: Order): Order {
@@ -423,6 +625,7 @@ export async function createOrder(input: {
   cat: string;
   dp: number;
   met: Payment["met"];
+  pemegang?: string;
 }): Promise<Order> {
   const now = new Date();
   const dateStr = ymd(now);
@@ -442,7 +645,7 @@ export async function createOrder(input: {
     layanan: input.items.map((x) => x.layanan).join(", ").slice(0, 200),
     harga,
     cat: input.cat.slice(0, 500),
-    status: "Masuk" as const,
+    status: "Dicuci" as const,
     masuk: masukIso,
     keluar: null,
     deadline: orderDeadline(
@@ -457,7 +660,7 @@ export async function createOrder(input: {
         layanan: "",
         harga,
         cat: "",
-        status: "Masuk",
+        status: "Dicuci",
         masuk: masukIso,
         keluar: null,
         payments: [],
@@ -467,7 +670,14 @@ export async function createOrder(input: {
     nota_downloaded: false,
     payments:
       input.dp > 0
-        ? [{ tgl: now.toISOString(), jml: input.dp, met: input.met }]
+        ? [
+          {
+            tgl: now.toISOString(),
+            jml: input.dp,
+            met: input.met,
+            ...(input.pemegang ? { pemegang: input.pemegang } : {}),
+          },
+        ]
         : [],
   };
 
@@ -484,6 +694,7 @@ export async function createOrder(input: {
     const order: Order = { ...baseFields, kode: `${prefix}${String(nextSeq).padStart(3, "0")}` };
     state.orders = [order, ...state.orders];
     writeLS(LS_KEYS.orders, state.orders);
+    writeOrderTrackingLS(order);
     notifyLocal();
     return order;
   }
@@ -524,10 +735,12 @@ export async function saveOrder(order: Order): Promise<void> {
     if (idx < 0) state.orders.push(clean);
     else state.orders[idx] = clean;
     writeLS(LS_KEYS.orders, state.orders);
+    writeOrderTrackingLS(clean);
     notifyLocal();
     return;
   }
   await setDoc(doc(db, "orders", clean.id), clean);
+  void syncOrderTrackingFirestore(clean);
 }
 
 export async function advanceOrderStatus(id: string): Promise<string> {
@@ -538,6 +751,9 @@ export async function advanceOrderStatus(id: string): Promise<string> {
     throw new Error("Status tidak bisa dinaikkan");
   }
   const next = ORDER_FLOW[idx + 1];
+  if (next === "Selesai" && orderSisa(cur) > 0) {
+    throw new Error("Lunasi pembayaran dulu sebelum status Selesai");
+  }
   if (next === "Diambil" && orderSisa(cur) > 0) {
     throw new Error("Lunasi pembayaran dulu sebelum sepatu diambil");
   }
@@ -565,6 +781,19 @@ export async function addOrderPayment(id: string, p: Payment): Promise<void> {
   await saveOrder({
     ...cur,
     payments: [...(cur.payments || []), p],
+  });
+}
+
+export async function refundOrderPayment(id: string, p: Payment): Promise<void> {
+  const cur = state.orders.find((x) => x.id === id);
+  if (!cur) throw new Error("Order tidak ditemukan");
+  const overpaid = Math.max(0, -orderSisa(cur));
+  if (p.jml <= 0 || p.jml > overpaid) {
+    throw new Error("Jumlah pengembalian tidak valid");
+  }
+  await saveOrder({
+    ...cur,
+    payments: [...(cur.payments || []), { ...p, jml: -Math.abs(p.jml) }],
   });
 }
 
@@ -636,6 +865,98 @@ export async function deleteExpense(id: string): Promise<void> {
   await deleteDoc(doc(db, "expenses", id));
 }
 
+export async function saveInstallment(item: InstallmentItem): Promise<void> {
+  if (!db) {
+    const idx = state.installments.findIndex((x) => x.id === item.id);
+    if (idx < 0) state.installments.push(item);
+    else state.installments[idx] = item;
+    state.installments.sort((a, b) => a.jatuh_tempo - b.jatuh_tempo);
+    writeLS(LS_KEYS.installments, state.installments);
+    notifyLocal();
+    return;
+  }
+  await setDoc(doc(db, "installments", item.id), item);
+}
+
+export async function deleteInstallment(id: string): Promise<void> {
+  if (!db) {
+    state.installments = state.installments.filter((x) => x.id !== id);
+    writeLS(LS_KEYS.installments, state.installments);
+    notifyLocal();
+    return;
+  }
+  await deleteDoc(doc(db, "installments", id));
+}
+
+export async function saveInvestment(item: InvestmentItem): Promise<void> {
+  if (!db) {
+    const idx = state.investments.findIndex((x) => x.id === item.id);
+    if (idx < 0) state.investments.push(item);
+    else state.investments[idx] = item;
+    state.investments.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    writeLS(LS_KEYS.investments, state.investments);
+    notifyLocal();
+    return;
+  }
+  await setDoc(doc(db, "investments", item.id), item);
+}
+
+export async function deleteInvestment(id: string): Promise<void> {
+  if (!db) {
+    state.investments = state.investments.filter((x) => x.id !== id);
+    writeLS(LS_KEYS.investments, state.investments);
+    notifyLocal();
+    return;
+  }
+  await deleteDoc(doc(db, "investments", id));
+}
+
+export async function importSpreadsheetRealData(): Promise<{
+  expenses: number;
+  installments: number;
+  investments: number;
+  servicesUpdated: number;
+}> {
+  const expIds = new Set(state.expenses.map((e) => e.id));
+  const cicIds = new Set(state.installments.map((c) => c.id));
+  const invIds = new Set(state.investments.map((i) => i.id));
+
+  const newExps = SPREADSHEET_EXPENSES.filter((e) => !expIds.has(e.id));
+  const newCics = SPREADSHEET_INSTALLMENTS.filter((c) => !cicIds.has(c.id));
+  const newInvs = SPREADSHEET_INVESTMENTS.filter((i) => !invIds.has(i.id));
+  const svcsToUpdate = state.services.filter((s) => {
+    const seed = SEED_SERVICES.find(([n]) => n === s.nama);
+    const targetHpp = SPREADSHEET_SERVICE_HPP[s.nama] || 0;
+    const needHpp = targetHpp > 0 && (!s.hpp || s.hpp <= 0);
+    const needPrice = Boolean(seed && seed[1] > 0 && s.harga !== seed[1]);
+    return needHpp || needPrice;
+  });
+
+  for (const e of newExps) await saveExpense(e);
+  for (const c of newCics) await saveInstallment(c);
+  for (const i of newInvs) await saveInvestment(i);
+  for (const s of svcsToUpdate) {
+    const seed = SEED_SERVICES.find(([n]) => n === s.nama);
+    const targetHpp = SPREADSHEET_SERVICE_HPP[s.nama] || s.hpp || 0;
+    await saveService({
+      ...s,
+      harga: seed && seed[1] > 0 ? seed[1] : s.harga,
+      ...(targetHpp > 0 ? { hpp: targetHpp } : {}),
+    });
+  }
+
+  if (!state.settings.bagi_kas) {
+    await saveSettings({ ...state.settings, bagi_kas: 10, per_sd: 13, per_ed: 12 });
+  }
+
+  return {
+    expenses: newExps.length,
+    installments: newCics.length,
+    investments: newInvs.length,
+    servicesUpdated: svcsToUpdate.length,
+  };
+}
+
 export async function togglePayrollDone(
   key: string,
   who: string
@@ -658,6 +979,32 @@ export async function togglePayrollDone(
         },
         updated_at: new Date().toISOString(),
       };
+  if (!db) {
+    state.payroll = { ...state.payroll, [key]: next };
+    writeLS(LS_KEYS.payroll, state.payroll);
+    notifyLocal();
+    return;
+  }
+  await setDoc(doc(db, "payroll", `p_${key}`), next);
+}
+
+export async function closePeriodBook(
+  key: string,
+  empIds: string[]
+): Promise<void> {
+  const cur = state.payroll[key] || { key, f: false, a: false, emp: {} };
+  const empMap: Record<string, boolean> = { ...(cur.emp || {}) };
+  empIds.forEach((id) => {
+    empMap[id] = true;
+  });
+  const next: PayrollStatus = {
+    ...cur,
+    key,
+    f: true,
+    a: true,
+    emp: empMap,
+    updated_at: new Date().toISOString(),
+  };
   if (!db) {
     state.payroll = { ...state.payroll, [key]: next };
     writeLS(LS_KEYS.payroll, state.payroll);
@@ -746,4 +1093,365 @@ export async function importOrdersBatch(orders: Order[]): Promise<number> {
     await batch.commit();
   }
   return count;
+}
+
+const MAX_FIFO_BUKTI_TF = 20;
+
+export function maskWaNumber(wa: string): string {
+  const digits = (wa || "").replace(/\D/g, "");
+  if (digits.length <= 6) return digits ? `${digits.slice(0, 2)}****` : "-";
+  return `${digits.slice(0, 4)}****${digits.slice(-4)}`;
+}
+
+function buildTrackingFromOrder(o: Order): PublicTracking {
+  return {
+    kode: o.kode.toUpperCase(),
+    nama: o.nama,
+    wa_masked: maskWaNumber(o.wa),
+    alamat: o.alamat,
+    ...(o.drop_point ? { drop_point: o.drop_point } : {}),
+    items: orderItems(o),
+    harga: o.harga,
+    dibayar: orderDibayar(o),
+    deadline: orderDeadline(o, state.services),
+    cat: o.cat || "",
+    pay_choice: orderDibayar(o) >= o.harga ? "full" : orderDibayar(o) > 0 ? "dp" : "later",
+    status: o.status,
+    confirmed: true,
+    masuk: o.masuk,
+    keluar: o.keluar,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function writeOrderTrackingLS(o: Order): void {
+  const map = readLS<Record<string, PublicTracking>>(LS_KEYS.tracking, {});
+  const tr = buildTrackingFromOrder(o);
+  map[o.kode.toUpperCase()] = tr;
+  writeLS(LS_KEYS.tracking, map);
+  pushDevSync({ action: "sync_tracking", tracking: tr });
+}
+
+async function syncOrderTrackingFirestore(o: Order): Promise<void> {
+  if (!db) return;
+  const payload = buildTrackingFromOrder(o);
+  await setDoc(doc(db, "public_tracking", payload.kode), payload).catch(() => { });
+}
+
+type BookingFifoImageField = "bukti_tf" | "foto_sepatu";
+
+function applyFifoImageFieldLocal(
+  list: CustomerBooking[],
+  field: BookingFifoImageField
+): CustomerBooking[] {
+  let kept = 0;
+  return list
+    .slice()
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((b) => {
+      if (!b[field]) return b;
+      kept++;
+      if (kept <= MAX_FIFO_BUKTI_TF) return b;
+      const copy = { ...b };
+      delete copy[field];
+      return copy;
+    });
+}
+
+function applyFifoBuktiLocal(list: CustomerBooking[]): CustomerBooking[] {
+  return applyFifoImageFieldLocal(
+    applyFifoImageFieldLocal(list, "bukti_tf"),
+    "foto_sepatu"
+  );
+}
+
+async function cleanupFifoFieldFirestore(
+  field: BookingFifoImageField
+): Promise<void> {
+  if (!db) return;
+  const firestore = db;
+  const withImg = state.bookings
+    .filter((b) => Boolean(b[field]))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  if (withImg.length <= MAX_FIFO_BUKTI_TF) return;
+  const stale = withImg.slice(MAX_FIFO_BUKTI_TF);
+  await Promise.all(
+    stale.map((b) =>
+      updateDoc(doc(firestore, "bookings", b.id), { [field]: deleteField() }).catch(
+        () => {}
+      )
+    )
+  );
+}
+
+async function cleanupFifoBuktiFirestore(): Promise<void> {
+  await Promise.all([
+    cleanupFifoFieldFirestore("bukti_tf"),
+    cleanupFifoFieldFirestore("foto_sepatu"),
+  ]);
+}
+
+export async function submitCustomerBooking(input: {
+  nama: string;
+  wa: string;
+  alamat: string;
+  drop_point?: string;
+  items: OrderItem[];
+  deadline: string;
+  cat: string;
+  pay_choice: BookingPayChoice;
+  dp_amount: number;
+  bukti_tf?: string;
+  foto_sepatu?: string;
+}): Promise<CustomerBooking> {
+  const now = new Date();
+  const yymmdd = ymd(now).slice(2).replace(/-/g, "");
+  const suffix = `B${String(now.getTime()).slice(-4)}`;
+  const kode = `CSC-${yymmdd}-${suffix}`;
+  const id = `bk_${now.getTime()}`;
+  const harga = input.items.reduce((a, x) => a + x.harga, 0);
+
+  const booking: CustomerBooking = {
+    id,
+    kode,
+    nama: input.nama.slice(0, 120),
+    wa: input.wa.slice(0, 30),
+    alamat: input.alamat.slice(0, 300),
+    ...(input.drop_point ? { drop_point: input.drop_point.slice(0, 100) } : {}),
+    items: input.items,
+    harga,
+    deadline: input.deadline,
+    cat: input.cat.slice(0, 500),
+    pay_choice: input.pay_choice,
+    dp_amount: Math.max(0, Math.min(harga || input.dp_amount, input.dp_amount)),
+    ...(input.bukti_tf ? { bukti_tf: input.bukti_tf } : {}),
+    ...(input.foto_sepatu ? { foto_sepatu: input.foto_sepatu } : {}),
+    status: "Menunggu",
+    created_at: now.toISOString(),
+  };
+
+  const tracking: PublicTracking = {
+    kode: kode.toUpperCase(),
+    nama: booking.nama,
+    wa_masked: maskWaNumber(booking.wa),
+    alamat: booking.alamat,
+    ...(booking.drop_point ? { drop_point: booking.drop_point } : {}),
+    items: booking.items,
+    harga: booking.harga,
+    dibayar: booking.dp_amount,
+    deadline: booking.deadline,
+    cat: booking.cat,
+    pay_choice: booking.pay_choice,
+    status: "Menunggu",
+    confirmed: false,
+    masuk: booking.created_at,
+    keluar: null,
+    updated_at: booking.created_at,
+  };
+
+  if (!db) {
+    state.bookings = applyFifoBuktiLocal([booking, ...state.bookings]);
+    writeLS(LS_KEYS.bookings, state.bookings);
+    const map = readLS<Record<string, PublicTracking>>(LS_KEYS.tracking, {});
+    map[tracking.kode] = tracking;
+    writeLS(LS_KEYS.tracking, map);
+    pushDevSync({ action: "submit_booking", booking });
+    pushDevSync({ action: "sync_tracking", tracking });
+    notifyLocal();
+    return booking;
+  }
+
+  await setDoc(doc(db, "bookings", booking.id), booking);
+  await setDoc(doc(db, "public_tracking", tracking.kode), tracking).catch(() => { });
+  return booking;
+}
+
+export async function approveBooking(
+  bookingId: string,
+  overrideItems?: OrderItem[]
+): Promise<Order> {
+  const bk = state.bookings.find((x) => x.id === bookingId);
+  if (!bk) throw new Error("Pesanan customer tidak ditemukan");
+
+  const finalItems = overrideItems && overrideItems.length ? overrideItems : bk.items;
+  const finalHarga = finalItems.reduce((a, x) => a + x.harga, 0);
+  const nowIso = new Date().toISOString();
+  const estDays = orderEstimasiHari(finalItems, state.services);
+  const confirmedDeadline = calcDeadlineFromStart(nowIso, estDays);
+  const order: Order = sanitizeOrder({
+    id: `o${Date.now()}`,
+    kode: bk.kode,
+    nama: bk.nama,
+    wa: bk.wa,
+    alamat: bk.alamat,
+    ...(bk.drop_point ? { drop_point: bk.drop_point } : {}),
+    items: finalItems,
+    sepatu: finalItems.map((x) => x.sepatu).join(", "),
+    layanan: finalItems.map((x) => x.layanan).join(", "),
+    harga: finalHarga,
+    cat: bk.cat,
+    status: "Dicuci",
+    masuk: nowIso,
+    keluar: null,
+    deadline: confirmedDeadline,
+    nota_downloaded: false,
+    payments:
+      bk.dp_amount > 0
+        ? [{ tgl: nowIso, jml: bk.dp_amount, met: "Transfer" }]
+        : [],
+  });
+
+  if (!db) {
+    state.orders = [order, ...state.orders];
+    writeLS(LS_KEYS.orders, state.orders);
+    writeOrderTrackingLS(order);
+    state.bookings = applyFifoBuktiLocal(
+      state.bookings.map((x) =>
+        x.id === bk.id
+          ? {
+            ...x,
+            items: finalItems,
+            harga: finalHarga,
+            status: "Diterima",
+            order_id: order.id,
+          }
+          : x
+      )
+    );
+    writeLS(LS_KEYS.bookings, state.bookings);
+    pushDevSync({ action: "sync_bookings", bookings: state.bookings });
+    pushDevSync({ action: "sync_tracking", tracking: buildTrackingFromOrder(order) });
+    notifyLocal();
+    return order;
+  }
+
+  await setDoc(doc(db, "orders", order.id), order);
+  await updateDoc(doc(db, "bookings", bk.id), {
+    items: finalItems,
+    harga: finalHarga,
+    status: "Diterima",
+    order_id: order.id,
+  });
+  await syncOrderTrackingFirestore(order);
+  void cleanupFifoBuktiFirestore();
+  return order;
+}
+
+export async function rejectBooking(bookingId: string, reason?: string): Promise<void> {
+  const bk = state.bookings.find((x) => x.id === bookingId);
+  if (!bk) return;
+  const finalReason = (reason || "").trim().slice(0, 500) || "Maaf, pesanan Anda ditolak";
+  const nowIso = new Date().toISOString();
+
+  if (!db) {
+    state.bookings = applyFifoBuktiLocal(
+      state.bookings.map((x) =>
+        x.id === bk.id ? { ...x, status: "Ditolak", reject_reason: finalReason } : x
+      )
+    );
+    writeLS(LS_KEYS.bookings, state.bookings);
+    const map = readLS<Record<string, PublicTracking>>(LS_KEYS.tracking, {});
+    const k = bk.kode.toUpperCase();
+    const prevTr: PublicTracking = map[k] || {
+      kode: k,
+      nama: bk.nama,
+      wa_masked: maskWaNumber(bk.wa),
+      alamat: bk.alamat,
+      ...(bk.drop_point ? { drop_point: bk.drop_point } : {}),
+      items: bk.items,
+      harga: bk.harga,
+      dibayar: bk.dp_amount,
+      deadline: bk.deadline,
+      cat: bk.cat,
+      pay_choice: bk.pay_choice,
+      status: "Ditolak",
+      confirmed: false,
+      masuk: bk.created_at,
+      keluar: null,
+      updated_at: nowIso,
+    };
+    map[k] = {
+      ...prevTr,
+      status: "Ditolak",
+      reject_reason: finalReason,
+      confirmed: false,
+      updated_at: nowIso,
+    };
+    writeLS(LS_KEYS.tracking, map);
+    pushDevSync({ action: "sync_tracking", tracking: map[k] });
+    pushDevSync({ action: "sync_bookings", bookings: state.bookings });
+    notifyLocal();
+    return;
+  }
+
+  await updateDoc(doc(db, "bookings", bk.id), {
+    status: "Ditolak",
+    reject_reason: finalReason,
+  });
+  await setDoc(
+    doc(db, "public_tracking", bk.kode.toUpperCase()),
+    {
+      status: "Ditolak",
+      reject_reason: finalReason,
+      confirmed: false,
+      updated_at: nowIso,
+    },
+    { merge: true }
+  ).catch(() => { });
+  void cleanupFifoBuktiFirestore();
+}
+
+export async function fetchTrackingByKode(
+  rawKode: string
+): Promise<PublicTracking | null> {
+  const clean = rawKode.trim().toUpperCase();
+  if (!clean) return null;
+
+  // 1. Check in-memory admin orders first (covers logged-in admin & same-browser Local Mode)
+  const ord = state.orders.find((o) => o.kode.toUpperCase() === clean);
+  if (ord) return buildTrackingFromOrder(ord);
+
+  const bkToTracking = (bk: CustomerBooking): PublicTracking => ({
+    kode: bk.kode.toUpperCase(),
+    nama: bk.nama,
+    wa_masked: maskWaNumber(bk.wa),
+    alamat: bk.alamat,
+    ...(bk.drop_point ? { drop_point: bk.drop_point } : {}),
+    items: bk.items,
+    harga: bk.harga,
+    dibayar: bk.dp_amount,
+    deadline: bk.deadline,
+    cat: bk.cat,
+    pay_choice: bk.pay_choice,
+    status: bk.status === "Diterima" ? "Dicuci" : bk.status,
+    ...(bk.reject_reason ? { reject_reason: bk.reject_reason } : {}),
+    confirmed: bk.status === "Diterima",
+    masuk: bk.created_at,
+    keluar: null,
+    updated_at: bk.created_at,
+  });
+
+  if (!db) {
+    await pullDevSync();
+    const ord2 = state.orders.find((o) => o.kode.toUpperCase() === clean);
+    if (ord2) return buildTrackingFromOrder(ord2);
+
+    const map = readLS<Record<string, PublicTracking>>(LS_KEYS.tracking, {});
+    const tr = map[clean];
+    if (tr && (tr.confirmed || tr.status !== "Menunggu")) return tr;
+
+    const bk = state.bookings.find((b) => b.kode.toUpperCase() === clean);
+    if (bk) return bkToTracking(bk);
+    return tr || null;
+  }
+
+  try {
+    const snap = await getDoc(doc(db, "public_tracking", clean));
+    if (snap.exists()) return snap.data() as PublicTracking;
+  } catch {
+    // fallback to in-memory booking if public_tracking is unavailable
+  }
+
+  const bk = state.bookings.find((b) => b.kode.toUpperCase() === clean);
+  return bk ? bkToTracking(bk) : null;
 }

@@ -41,7 +41,7 @@ export function renderWelcome(): string {
 
       <header class="topbar welcome-topbar welcome-topbar-clean">
         <div class="tb-left" id="btn-logo-admin" role="button" tabindex="0" title="Masuk Admin">
-          <img class="brand-ic" src="/icons/logo-icon.png" alt="Cungking.Shoescleaning">
+          <img class="brand-ic" src="/icons/logo-icon.webp" alt="Cungking.Shoescleaning">
           <div class="brand-name">
             <strong>cungkingShoesCleaning</strong>
             <span>Shoe Care Studio</span>
@@ -61,21 +61,23 @@ export function renderWelcome(): string {
             <div class="welcome-hero-copy">
               <div class="welcome-eyebrow ws-anim-in" style="--d:0ms">— CLEAN &amp; CARE YOUR FAV SHOES</div>
               <h1 class="welcome-hero-h1 ws-anim-in" style="--d:70ms">
-                <span>Detail</span>
-                <strong>PRESISI,</strong>
-                <span>tampil</span>
+                <span>Sepatu</span>
+                <strong>BERSIH,</strong>
+                <span>melangkah</span>
                 <strong class="lime-mark">PERCAYA</strong>
                 <strong class="lime-mark">DIRI.</strong>
               </h1>
-              <div class="welcome-hero-tags ws-anim-in" style="--d:140ms">
-                ${cat.services
-                  .slice(0, 5)
-                  .map((s) => `<span>${esc(s.nama.toUpperCase())}</span>`)
-                  .join('<span class="dot">·</span>')}
+              <div class="welcome-hero-tags ws-anim-in" style="--d:140ms;text-transform:none;letter-spacing:0.01em;font-size:13.5px">
+                <em>“Ath-thahuru syathrul iman.”</em>
+                <span style="opacity:0.8">(HR. Muslim No. 223)</span>
               </div>
               <div class="welcome-hero-actions ws-anim-in" style="--d:210ms">
-                <button class="btn" id="w-hero-booking" type="button">PESAN SEKARANG</button>
-                <a class="welcome-ghost-link" href="#layanan-kami">LIHAT LAYANAN ${icons.arrowUpRight()}</a>
+                <button class="btn w-btn-primary" id="w-hero-booking" type="button">PESAN SEKARANG</button>
+                <a class="w-btn-outline" href="#layanan-kami">LIHAT TREATMENT ${icons.arrowUpRight()}</a>
+              </div>
+              <div class="welcome-track-box ws-anim-in" style="--d:250ms">
+                <input id="w-hero-track-kode" class="mono" placeholder="Masukkan kode pesanan" aria-label="Masukkan kode pesanan">
+                <button class="btn w-btn-lime" id="w-hero-track-btn" type="button">Pantau Pesanan</button>
               </div>
             </div>
 
@@ -83,9 +85,8 @@ export function renderWelcome(): string {
               <div class="ws-card ws-back-1"></div>
               <div class="ws-card ws-back-2"></div>
               <div class="ws-card ws-front">
-                <img class="ws-showcase-img" src="/icons/welcome-showcase.jpg" alt="Cungking.Shoescleaning">
-                <div class="ws-front-foot">
-                  <span class="soft-chip dark-ink">ESTIMASI JELAS</span>
+                <img class="ws-showcase-img" src="/icons/welcome-showcase.webp" alt="Cungking.Shoescleaning">
+                <div class="ws-front-foot" style="justify-content:flex-end">
                   <span class="mono" style="font-size:12px;color:#111315;font-weight:700">Mulai ${
                     topServices[0] && topServices[0].harga > 0
                       ? rp(topServices[0].harga)
@@ -125,10 +126,10 @@ export function renderWelcome(): string {
         <div class="welcome-container">
           <div class="welcome-sec-head">
             <div>
-              <div class="welcome-eyebrow">LAYANAN KAMI</div>
-              <h2 class="welcome-sec-title">LAYANAN KAMI</h2>
+              <div class="welcome-eyebrow">TREATMENT KAMI</div>
+              <h2 class="welcome-sec-title">TREATMENT KAMI</h2>
             </div>
-            <button type="button" class="welcome-ghost-link" id="w-toggle-all-svcs" style="background:none;border:0;padding:0;cursor:pointer">
+            <button type="button" class="w-btn-outline sm" id="w-toggle-all-svcs">
               ${showAllServices ? "RINGKAS ↑" : "LIHAT LENGKAP →"}
             </button>
           </div>
@@ -142,7 +143,7 @@ export function renderWelcome(): string {
                 <article class="ws-service-card" data-pick-svc="${esc(s.nama)}">
                   <div class="ws-svc-visual">
                     <span class="ws-svc-price mono">${s.harga > 0 ? rp(s.harga) : "Khusus"}</span>
-                    <img src="/icons/welcome-showcase.jpg" alt="${esc(s.nama)}">
+                    <img src="${s.gambar || "/icons/welcome-showcase.webp"}" alt="${esc(s.nama)}">
                   </div>
                   <div class="ws-svc-tag">${serviceTag(s.nama, s.estimasi_hari)}</div>
                   <h3 class="ws-svc-name">${esc(s.nama.toUpperCase())}</h3>
@@ -170,21 +171,27 @@ export function renderWelcome(): string {
             ${cat.dropPoints
               .map((d, idx) => {
                 const nm = d.nama.toLowerCase();
-                const imgSrc = nm.includes("coffee")
+                const fallbackImg = nm.includes("coffee")
                   ? "/icons/drop-coffeeshop.jpg"
                   : nm.includes("gym")
                   ? "/icons/drop-gym.jpg"
                   : nm.includes("barber")
                   ? "/icons/drop-barbershop.jpg"
-                  : "/icons/welcome-showcase.jpg";
+                  : "/icons/welcome-showcase.webp";
+                const imgSrc = d.gambar || fallbackImg;
                 return `
-              <div class="ws-drop-card ws-reveal" data-pick-drop="${esc(d.nama)}" role="button" tabindex="0">
+              <div class="ws-drop-card ws-reveal" data-pick-drop="${esc(d.nama)}" data-drop-maps="${esc(d.maps_url || "")}" role="button" tabindex="0">
                 <div class="ws-drop-img-wrap">
                   <img src="${imgSrc}" alt="${esc(d.nama)}">
                 </div>
                 <span class="mono" style="font-size:12px;color:var(--ink-muted)">0${idx + 1}</span>
                 <strong>${esc(d.nama.toUpperCase())}</strong>
                 <span class="muted" style="font-size:12px">${esc(d.alamat || "Lokasi mitra aktif")}</span>
+                ${
+                  d.maps_url
+                    ? `<span style="font-size:11px;font-weight:700;margin-top:4px;color:var(--ink)">Buka Google Maps ↗</span>`
+                    : ""
+                }
               </div>
             `;
               })
@@ -216,7 +223,8 @@ export function renderWelcome(): string {
 export function bindWelcome(
   onOpenAdminLogin: () => void,
   onToggleTheme: (el?: HTMLElement) => void,
-  onGoBooking: (preset?: { service?: string; drop?: string }) => void
+  onGoBooking: (preset?: { service?: string; drop?: string }) => void,
+  onGoPantau: (kode: string) => void
 ): void {
   const logoBtn = document.getElementById("btn-logo-admin");
   if (logoBtn) {
@@ -234,6 +242,22 @@ export function bindWelcome(
 
   const heroBookBtn = document.getElementById("w-hero-booking");
   if (heroBookBtn) heroBookBtn.onclick = () => onGoBooking();
+
+  const trackInp = document.getElementById("w-hero-track-kode") as HTMLInputElement | null;
+  const trackBtn = document.getElementById("w-hero-track-btn");
+  const submitTrack = () => {
+    const kode = trackInp?.value.trim() || "";
+    onGoPantau(kode);
+  };
+  if (trackBtn) trackBtn.onclick = submitTrack;
+  if (trackInp) {
+    trackInp.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitTrack();
+      }
+    };
+  }
 
   const fabBookBtn = document.getElementById("w-fab-booking");
   if (fabBookBtn) fabBookBtn.onclick = () => onGoBooking();
@@ -265,8 +289,19 @@ export function bindWelcome(
   const prevBtn = document.getElementById("ws-prev");
   const nextBtn = document.getElementById("ws-next");
   if (track && prevBtn && nextBtn) {
-    prevBtn.onclick = () => track.scrollBy({ left: -270, behavior: "smooth" });
-    nextBtn.onclick = () => track.scrollBy({ left: 270, behavior: "smooth" });
+    const scrollStep = (dir: -1 | 1) => {
+      const cards = Array.from(track.querySelectorAll<HTMLElement>(".ws-service-card"));
+      if (!cards.length) return;
+      const gap =
+        parseFloat(getComputedStyle(track).columnGap || getComputedStyle(track).gap || "0") || 0;
+      const step = cards[0].offsetWidth + gap;
+      if (step <= 0) return;
+      const curIdx = Math.round(track.scrollLeft / step);
+      const nextIdx = Math.max(0, Math.min(cards.length - 1, curIdx + dir));
+      track.scrollTo({ left: nextIdx * step, behavior: "smooth" });
+    };
+    prevBtn.onclick = () => scrollStep(-1);
+    nextBtn.onclick = () => scrollStep(1);
   }
 
   // Clicking a service card goes to /booking with that service preselected
@@ -274,9 +309,16 @@ export function bindWelcome(
     el.onclick = () => onGoBooking({ service: el.dataset.pickSvc || "" });
   });
 
-  // Clicking a drop-point card goes to /booking with that drop point preselected
+  // Clicking a drop-point card opens Google Maps if configured, otherwise goes to /booking
   document.querySelectorAll<HTMLElement>("[data-pick-drop]").forEach((el) => {
-    const go = () => onGoBooking({ drop: el.dataset.pickDrop || "" });
+    const go = () => {
+      const mapsUrl = (el.dataset.dropMaps || "").trim();
+      if (mapsUrl) {
+        window.open(mapsUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      onGoBooking({ drop: el.dataset.pickDrop || "" });
+    };
     el.onclick = go;
     el.onkeydown = (e) => {
       if (e.key === "Enter" || e.key === " ") {

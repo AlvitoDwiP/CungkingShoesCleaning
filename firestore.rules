@@ -13,7 +13,7 @@ service cloud.firestore {
     //   - harga: number (required, >= 0)
     //   - status: string (required, in ['Masuk', 'Dicuci', 'Selesai', 'Diambil', 'Dibatalkan'])
     //   - items: list (required, 1..50 items)
-    //   - payments: list (required, 0..50 items)
+    //   - payments: list (required, 0..50 items; item may include optional pemegang: string <= 60 chars)
     //   - id, kode, wa, alamat, sepatu, layanan, cat, masuk: string (optional, bounded)
     //   - drop_point: string (optional, <= 100 chars)
     //   - deadline: string (optional, <= 20 chars)
@@ -37,6 +37,9 @@ service cloud.firestore {
     //   - aktif: bool (required)
     //   - urutan: int (required, >= 0)
     //   - estimasi_hari: number (optional, 1..60)
+    //   - hpp: number (optional, >= 0)
+    //   - hpp_items: list (optional, <= 40 maps: { id: string, bahan: string, harga_beli: string, qty: string, biaya: number })
+    //   - gambar: string (optional, <= 200000 chars)
     //   - id, updated_at: string | timestamp (optional, bounded)
     //
     // Collection: drop_points
@@ -44,6 +47,8 @@ service cloud.firestore {
     // Fields:
     //   - nama: string (required, 1..100 chars)
     //   - alamat: string (optional, <= 200 chars)
+    //   - gambar: string (optional, <= 400000 chars)
+    //   - maps_url: string (optional, <= 500 chars)
     //   - aktif: bool (required)
     //   - urutan: int (required, >= 0)
     //   - id, updated_at: string | timestamp (optional, bounded)
@@ -55,6 +60,9 @@ service cloud.firestore {
     //   - keterangan: string (required, 1..200 chars)
     //   - kategori: string (required, 0..60 chars)
     //   - jumlah: number (required, > 0)
+    //   - sumber_dana: string (optional, <= 60 chars)
+    //   - reimburse_ke: string (optional, <= 60 chars)
+    //   - reimburse_status: string (optional, in ['Sudah', 'Belum Diganti'])
     //   - id, created_at: string | timestamp (optional, created_at immutable on update)
     //
     // Collection: payroll
@@ -85,6 +93,7 @@ service cloud.firestore {
     //   - bagi_bahan: number (required, 0..100)
     //   - bagi_tk: number (required, 0..100)
     //   - bagi_f: number (required, 0..100)
+    //   - bagi_kas: number (optional, 0..100)
     //   - bagi_basis: string (required, in ['terima', 'nilai'])
     //   - expense_mode: string (required, in ['after_hpp', 'replace_bahan'])
     //   - id, rekening_bca, rekening_seabank, rekening_info, updated_at: optional, bounded
@@ -101,11 +110,87 @@ service cloud.firestore {
     // Document ID: {docId} (specifically `catalog`)
     // Fields:
     //   - services: list (required, <= 100 items) - non-sensitive active service names/prices/estimasi
-    //   - dropPoints: list (required, <= 100 items) - non-sensitive active drop point names
+    //   - dropPoints: list (required, <= 100 items) - non-sensitive active drop point items (id, nama, optional alamat/gambar/maps_url)
     //   - wa_admin: string (required, <= 30 chars) - admin WhatsApp contact number
     //   - rekening_accounts: list (required, <= 10 items) - bank account display info
     //   - qris_img: string (required, <= 250000 chars) - QRIS image data URL
     //   - qris_label: string (required, <= 120 chars) - QRIS display label
+    //
+    // Collection: bookings
+    // Document ID: {bookingId}
+    // Fields:
+    //   - id: string (required, 1..100 chars)
+    //   - kode: string (required, 1..40 chars)
+    //   - nama: string (required, 1..120 chars)
+    //   - wa: string (required, 1..30 chars)
+    //   - alamat: string (required, 1..300 chars)
+    //   - items: list (required, 1..50 items)
+    //   - harga: number (required, >= 0)
+    //   - deadline: string (required, 1..20 chars)
+    //   - pay_choice: string (required, in ['later', 'dp', 'full'])
+    //   - dp_amount: number (required, >= 0)
+    //   - status: string (required, 'Menunggu' on create; owner may update to 'Diterima'/'Ditolak')
+    //   - created_at: string | timestamp (required)
+    //   - drop_point: string (optional, <= 100 chars)
+    //   - cat: string (optional, <= 500 chars)
+    //   - bukti_tf: string (optional, <= 250000 chars)
+    //   - foto_sepatu: string (optional, <= 400000 chars)
+    //   - reject_reason: string (optional, <= 500 chars, owner update only)
+    //   - order_id: string (optional, <= 100 chars)
+    //
+    // Collection: public_tracking
+    // Document ID: {kode}
+    // Fields:
+    //   - kode: string (required, 1..40 chars)
+    //   - nama: string (required, 1..120 chars)
+    //   - wa_masked: string (required, 1..30 chars)
+    //   - alamat: string (required, 1..300 chars)
+    //   - items: list (required, 1..50 items)
+    //   - harga: number (required, >= 0)
+    //   - dibayar: number (required, >= 0)
+    //   - deadline: string (required, 1..20 chars)
+    //   - pay_choice: string (required, in ['later', 'dp', 'full'])
+    //   - status: string (required, 'Menunggu' on unauthenticated create; owner may update)
+    //   - reject_reason: string (optional, <= 500 chars, owner create/update only)
+    //   - confirmed: bool (required, false on unauthenticated create)
+    //   - masuk: string | timestamp (required)
+    //   - keluar: string | timestamp | null (required)
+    //   - updated_at: string | timestamp (required)
+    //   - drop_point: string (optional, <= 100 chars)
+    //   - cat: string (optional, <= 500 chars)
+    //
+    // Collection: installments
+    // Document ID: {installmentId}
+    // Fields:
+    //   - id: string (required, 1..100 chars)
+    //   - nama: string (required, 1..120 chars)
+    //   - jatuh_tempo: int (1..31) | string (1..30 chars) (required)
+    //   - nominal: number (required, >= 0)
+    //   - total_bulan: int (required, 1..600)
+    //   - terbayar_bulan: int (required, 0..total_bulan)
+    //   - catatan: string (optional, <= 500 chars)
+    //   - aktif: bool (required)
+    //   - created_at: string | timestamp (required, immutable on update)
+    //
+    // Collection: investments
+    // Document ID: {investmentId}
+    // Fields:
+    //   - id: string (required, 1..100 chars)
+    //   - jenis: string (required, 1..60 chars)
+    //   - nama: string (required, 1..120 chars)
+    //   - pihak: string (required, 1..100 chars)
+    //   - nominal: number (required, >= 0)
+    //   - range_harga: string (optional, <= 100 chars)
+    //   - jumlah: number (optional, >= 0)
+    //   - status: string (optional, <= 60 chars)
+    //   - created_at: string | timestamp (required, immutable on update)
+    //
+    // Collection: admin_users
+    // Document ID: {emailId}
+    // Fields:
+    //   - email: string (required, 1..160 chars)
+    //   - label: string (optional, <= 60 chars)
+    //   - created_at: string (optional, <= 40 chars)
     //
     // ===============================================================
 
@@ -125,10 +210,13 @@ service cloud.firestore {
       // controlled by explicitly whitelisting owner emails.
       let ownerEmails = [
         'fajrin@example.com',
-        'ayong@example.com'
+        'ayong@example.com',
+        'owner@example.id'
       ];
       return isAuthenticated() &&
-             request.auth.token.email in ownerEmails;
+             request.auth.token.email != null &&
+             (request.auth.token.email in ownerEmails ||
+              exists(/databases/$(database)/documents/admin_users/$(request.auth.token.email)));
     }
 
     function hasRequiredFields(data, fields) {
@@ -202,24 +290,43 @@ service cloud.firestore {
              isValidOptionalTimestampOrString(data, 'updated_at');
     }
 
+    function isValidHppItem(item) {
+      return item is map &&
+             hasRequiredFields(item, ['id', 'bahan', 'harga_beli', 'qty', 'biaya']) &&
+             hasOnlyAllowedFields(item, ['id', 'bahan', 'harga_beli', 'qty', 'biaya']) &&
+             isValidString(item.id, 1, 100) &&
+             isValidString(item.bahan, 0, 200) &&
+             isValidString(item.harga_beli, 0, 120) &&
+             isValidString(item.qty, 0, 80) &&
+             item.biaya is number && item.biaya >= 0;
+    }
+
     function isValidService(data) {
       return hasRequiredFields(data, ['nama', 'harga', 'aktif', 'urutan']) &&
-             hasOnlyAllowedFields(data, ['id', 'nama', 'harga', 'aktif', 'urutan', 'estimasi_hari', 'updated_at']) &&
+             hasOnlyAllowedFields(data, ['id', 'nama', 'harga', 'aktif', 'urutan', 'estimasi_hari', 'hpp', 'hpp_items', 'gambar', 'updated_at']) &&
              isValidString(data.nama, 1, 100) &&
              data.harga is number && data.harga >= 0 &&
              data.aktif is bool &&
              data.urutan is int && data.urutan >= 0 &&
              (!('estimasi_hari' in data) ||
               (data.estimasi_hari is number && data.estimasi_hari >= 1 && data.estimasi_hari <= 60)) &&
+             (!('hpp' in data) || (data.hpp is number && data.hpp >= 0)) &&
+             (!('hpp_items' in data) ||
+              (data.hpp_items is list &&
+               data.hpp_items.size() <= 40 &&
+               (data.hpp_items.size() == 0 || isValidHppItem(data.hpp_items[0])))) &&
+             isValidOptionalString(data, 'gambar', 200000) &&
              isValidOptionalString(data, 'id', 100) &&
              isValidOptionalTimestampOrString(data, 'updated_at');
     }
 
     function isValidDropPoint(data) {
       return hasRequiredFields(data, ['nama', 'aktif', 'urutan']) &&
-             hasOnlyAllowedFields(data, ['id', 'nama', 'alamat', 'aktif', 'urutan', 'updated_at']) &&
+             hasOnlyAllowedFields(data, ['id', 'nama', 'alamat', 'gambar', 'maps_url', 'aktif', 'urutan', 'updated_at']) &&
              isValidString(data.nama, 1, 100) &&
              isValidOptionalString(data, 'alamat', 200) &&
+             isValidOptionalString(data, 'gambar', 400000) &&
+             isValidOptionalString(data, 'maps_url', 500) &&
              data.aktif is bool &&
              data.urutan is int && data.urutan >= 0 &&
              isValidOptionalString(data, 'id', 100) &&
@@ -228,12 +335,19 @@ service cloud.firestore {
 
     function isValidExpense(data) {
       return hasRequiredFields(data, ['tanggal', 'keterangan', 'kategori', 'jumlah']) &&
-             hasOnlyAllowedFields(data, ['id', 'tanggal', 'keterangan', 'kategori', 'jumlah', 'created_at']) &&
+             hasOnlyAllowedFields(data, [
+               'id', 'tanggal', 'keterangan', 'kategori', 'jumlah',
+               'sumber_dana', 'reimburse_ke', 'reimburse_status', 'created_at'
+             ]) &&
              data.tanggal is string && data.tanggal.size() == 10 &&
              data.tanggal.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
              isValidString(data.keterangan, 1, 200) &&
              isValidString(data.kategori, 0, 60) &&
              data.jumlah is number && data.jumlah > 0 &&
+             isValidOptionalString(data, 'sumber_dana', 60) &&
+             isValidOptionalString(data, 'reimburse_ke', 60) &&
+             (!('reimburse_status' in data) ||
+              (data.reimburse_status is string && data.reimburse_status in ['Sudah', 'Belum Diganti'])) &&
              isValidOptionalString(data, 'id', 100) &&
              isValidOptionalTimestampOrString(data, 'created_at');
     }
@@ -266,7 +380,7 @@ service cloud.firestore {
 
     function isValidSettings(data) {
       let allowedFields = [
-        'id', 'per_sd', 'per_ed', 'bagi_bahan', 'bagi_tk', 'bagi_f',
+        'id', 'per_sd', 'per_ed', 'bagi_bahan', 'bagi_tk', 'bagi_f', 'bagi_kas',
         'bagi_basis', 'expense_mode', 'rekening_bca', 'rekening_seabank',
         'rekening_info', 'updated_at',
         'nota_title', 'nota_greeting', 'nota_qris_label', 'nota_footer_title',
@@ -284,6 +398,7 @@ service cloud.firestore {
              data.bagi_bahan is number && data.bagi_bahan >= 0 && data.bagi_bahan <= 100 &&
              data.bagi_tk is number && data.bagi_tk >= 0 && data.bagi_tk <= 100 &&
              data.bagi_f is number && data.bagi_f >= 0 && data.bagi_f <= 100 &&
+             (!('bagi_kas' in data) || (data.bagi_kas is number && data.bagi_kas >= 0 && data.bagi_kas <= 100)) &&
              data.bagi_basis in ['terima', 'nilai'] &&
              data.expense_mode in ['after_hpp', 'replace_bahan'] &&
              isValidOptionalString(data, 'id', 100) &&
@@ -329,9 +444,190 @@ service cloud.firestore {
              data.qris_label is string && data.qris_label.size() <= 120;
     }
 
+    function isValidCustomerBooking(data) {
+      let requiredFields = [
+        'id', 'kode', 'nama', 'wa', 'alamat', 'items', 'harga',
+        'deadline', 'pay_choice', 'dp_amount', 'status', 'created_at'
+      ];
+      let allowedFields = [
+        'id', 'kode', 'nama', 'wa', 'alamat', 'drop_point', 'items', 'harga',
+        'deadline', 'cat', 'pay_choice', 'dp_amount', 'bukti_tf', 'foto_sepatu',
+        'status', 'created_at', 'order_id'
+      ];
+      return hasRequiredFields(data, requiredFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isValidString(data.id, 1, 100) &&
+             isValidString(data.kode, 1, 40) &&
+             isValidString(data.nama, 1, 120) &&
+             isValidString(data.wa, 1, 30) &&
+             isValidString(data.alamat, 1, 300) &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+             data.harga is number && data.harga >= 0 &&
+             isValidString(data.deadline, 1, 20) &&
+             data.pay_choice in ['later', 'dp', 'full'] &&
+             data.dp_amount is number && data.dp_amount >= 0 &&
+             data.status == 'Menunggu' &&
+             (data.created_at is timestamp || isValidString(data.created_at, 1, 64)) &&
+             isValidOptionalString(data, 'drop_point', 100) &&
+             isValidOptionalString(data, 'cat', 500) &&
+             isValidOptionalString(data, 'bukti_tf', 250000) &&
+             isValidOptionalString(data, 'foto_sepatu', 400000) &&
+             isValidOptionalString(data, 'order_id', 100);
+    }
+
+    function isValidOwnerBookingUpdate(data) {
+      let requiredFields = [
+        'id', 'kode', 'nama', 'wa', 'alamat', 'items', 'harga',
+        'deadline', 'pay_choice', 'dp_amount', 'status', 'created_at'
+      ];
+      let allowedFields = [
+        'id', 'kode', 'nama', 'wa', 'alamat', 'drop_point', 'items', 'harga',
+        'deadline', 'cat', 'pay_choice', 'dp_amount', 'bukti_tf', 'foto_sepatu',
+        'status', 'reject_reason', 'created_at', 'order_id'
+      ];
+      return hasRequiredFields(data, requiredFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isValidString(data.id, 1, 100) &&
+             isValidString(data.kode, 1, 40) &&
+             isValidString(data.nama, 1, 120) &&
+             isValidString(data.wa, 1, 30) &&
+             isValidString(data.alamat, 1, 300) &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+             data.harga is number && data.harga >= 0 &&
+             isValidString(data.deadline, 1, 20) &&
+             data.pay_choice in ['later', 'dp', 'full'] &&
+             data.dp_amount is number && data.dp_amount >= 0 &&
+             data.status in ['Menunggu', 'Diterima', 'Ditolak'] &&
+             (data.created_at is timestamp || isValidString(data.created_at, 1, 64)) &&
+             isValidOptionalString(data, 'drop_point', 100) &&
+             isValidOptionalString(data, 'cat', 500) &&
+             isValidOptionalString(data, 'bukti_tf', 250000) &&
+             isValidOptionalString(data, 'foto_sepatu', 400000) &&
+             isValidOptionalString(data, 'reject_reason', 500) &&
+             isValidOptionalString(data, 'order_id', 100);
+    }
+
+    function isValidPublicTrackingCreate(data) {
+      let requiredFields = [
+        'kode', 'nama', 'wa_masked', 'alamat', 'items', 'harga', 'dibayar',
+        'deadline', 'pay_choice', 'status', 'confirmed', 'masuk', 'keluar',
+        'updated_at'
+      ];
+      let allowedFields = [
+        'kode', 'nama', 'wa_masked', 'alamat', 'drop_point', 'items', 'harga',
+        'dibayar', 'deadline', 'cat', 'pay_choice', 'status', 'confirmed',
+        'masuk', 'keluar', 'updated_at'
+      ];
+      return hasRequiredFields(data, requiredFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isValidString(data.kode, 1, 40) &&
+             isValidString(data.nama, 1, 120) &&
+             isValidString(data.wa_masked, 1, 30) &&
+             isValidString(data.alamat, 1, 300) &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+             data.harga is number && data.harga >= 0 &&
+             data.dibayar is number && data.dibayar >= 0 &&
+             isValidString(data.deadline, 1, 20) &&
+             data.pay_choice in ['later', 'dp', 'full'] &&
+             data.status == 'Menunggu' &&
+             data.confirmed == false &&
+             (data.masuk is timestamp || isValidString(data.masuk, 1, 64)) &&
+             (data.keluar == null || data.keluar is timestamp || isValidString(data.keluar, 1, 64)) &&
+             (data.updated_at is timestamp || isValidString(data.updated_at, 1, 64)) &&
+             isValidOptionalString(data, 'drop_point', 100) &&
+             isValidOptionalString(data, 'cat', 500);
+    }
+
+    function isValidOwnerPublicTracking(data) {
+      let allowedFields = [
+        'kode', 'nama', 'wa_masked', 'alamat', 'drop_point', 'items', 'harga',
+        'dibayar', 'deadline', 'cat', 'pay_choice', 'status', 'reject_reason',
+        'confirmed', 'masuk', 'keluar', 'updated_at'
+      ];
+      let validStatuses = [
+        'Menunggu', 'Diterima', 'Ditolak',
+        'Masuk', 'Dicuci', 'Selesai', 'Diambil', 'Dibatalkan'
+      ];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+             (!('kode' in data) || isValidString(data.kode, 1, 40)) &&
+             (!('nama' in data) || isValidString(data.nama, 1, 120)) &&
+             (!('wa_masked' in data) || isValidString(data.wa_masked, 1, 30)) &&
+             (!('alamat' in data) || isValidString(data.alamat, 1, 300)) &&
+             isValidOptionalString(data, 'drop_point', 100) &&
+             (!('items' in data) || (data.items is list && data.items.size() >= 1 && data.items.size() <= 50)) &&
+             (!('harga' in data) || (data.harga is number && data.harga >= 0)) &&
+             (!('dibayar' in data) || (data.dibayar is number && data.dibayar >= 0)) &&
+             (!('deadline' in data) || isValidString(data.deadline, 1, 20)) &&
+             isValidOptionalString(data, 'cat', 500) &&
+             (!('pay_choice' in data) || data.pay_choice in ['later', 'dp', 'full']) &&
+             (!('status' in data) || data.status in validStatuses) &&
+             isValidOptionalString(data, 'reject_reason', 500) &&
+             (!('confirmed' in data) || data.confirmed is bool) &&
+             (!('masuk' in data) || data.masuk is timestamp || isValidString(data.masuk, 1, 64)) &&
+             (!('keluar' in data) || data.keluar == null || data.keluar is timestamp || isValidString(data.keluar, 1, 64)) &&
+             (!('updated_at' in data) || data.updated_at is timestamp || isValidString(data.updated_at, 1, 64));
+    }
+
+    function isValidInstallment(data) {
+      let requiredFields = [
+        'id', 'nama', 'jatuh_tempo', 'nominal',
+        'total_bulan', 'terbayar_bulan', 'aktif', 'created_at'
+      ];
+      let allowedFields = [
+        'id', 'nama', 'jatuh_tempo', 'nominal',
+        'total_bulan', 'terbayar_bulan', 'catatan', 'aktif', 'created_at'
+      ];
+      return hasRequiredFields(data, requiredFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isValidString(data.id, 1, 100) &&
+             isValidString(data.nama, 1, 120) &&
+             ((data.jatuh_tempo is int && data.jatuh_tempo >= 1 && data.jatuh_tempo <= 31) ||
+              isValidString(data.jatuh_tempo, 1, 30)) &&
+             data.nominal is number && data.nominal >= 0 &&
+             data.total_bulan is int && data.total_bulan >= 1 && data.total_bulan <= 600 &&
+             data.terbayar_bulan is int && data.terbayar_bulan >= 0 && data.terbayar_bulan <= data.total_bulan &&
+             isValidOptionalString(data, 'catatan', 500) &&
+             data.aktif is bool &&
+             (data.created_at is timestamp || isValidString(data.created_at, 1, 64));
+    }
+
+    function isValidInvestment(data) {
+      let requiredFields = ['id', 'jenis', 'nama', 'pihak', 'nominal', 'created_at'];
+      let allowedFields = [
+        'id', 'jenis', 'nama', 'pihak', 'nominal',
+        'range_harga', 'jumlah', 'status', 'created_at'
+      ];
+      return hasRequiredFields(data, requiredFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isValidString(data.id, 1, 100) &&
+             isValidString(data.jenis, 1, 60) &&
+             isValidString(data.nama, 1, 120) &&
+             isValidString(data.pihak, 1, 100) &&
+             data.nominal is number && data.nominal >= 0 &&
+             isValidOptionalString(data, 'range_harga', 100) &&
+             (!('jumlah' in data) || (data.jumlah is number && data.jumlah >= 0)) &&
+             isValidOptionalString(data, 'status', 60) &&
+             (data.created_at is timestamp || isValidString(data.created_at, 1, 64));
+    }
+
+    function isValidAdminUser(data) {
+      return hasRequiredFields(data, ['email']) &&
+             hasOnlyAllowedFields(data, ['email', 'label', 'created_at']) &&
+             isValidString(data.email, 1, 160) &&
+             isValidOptionalString(data, 'label', 60) &&
+             isValidOptionalString(data, 'created_at', 40);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
+
+    match /admin_users/{emailId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidAdminUser(request.resource.data);
+      allow update: if isOwner() && isValidAdminUser(request.resource.data);
+      allow delete: if isOwner();
+    }
 
     match /orders/{orderId} {
       allow read: if isOwner();
@@ -396,6 +692,39 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isOwner() && isValidPublicCatalog(request.resource.data);
       allow update: if isOwner() && isValidPublicCatalog(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /bookings/{bookingId} {
+      allow read, delete: if isOwner();
+      allow create: if isValidCustomerBooking(request.resource.data);
+      allow update: if isOwner() && isValidOwnerBookingUpdate(request.resource.data);
+    }
+
+    match /public_tracking/{kode} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if (isOwner() && isValidOwnerPublicTracking(request.resource.data)) ||
+                       isValidPublicTrackingCreate(request.resource.data);
+      allow update: if isOwner() && isValidOwnerPublicTracking(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /installments/{installmentId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidInstallment(request.resource.data);
+      allow update: if isOwner() &&
+                       isValidInstallment(request.resource.data) &&
+                       request.resource.data.created_at == resource.data.created_at;
+      allow delete: if isOwner();
+    }
+
+    match /investments/{investmentId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidInvestment(request.resource.data);
+      allow update: if isOwner() &&
+                       isValidInvestment(request.resource.data) &&
+                       request.resource.data.created_at == resource.data.created_at;
       allow delete: if isOwner();
     }
 

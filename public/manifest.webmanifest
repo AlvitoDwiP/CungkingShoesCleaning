@@ -7,14 +7,14 @@
   "theme_color": "#000000",
   "icons": [
     {
-      "src": "/icons/logo-icon.png",
+      "src": "/icons/logo-icon.webp",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/webp"
     },
     {
-      "src": "/icons/logo-full.png",
+      "src": "/icons/logo-full.webp",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/webp"
     }
   ]
 }

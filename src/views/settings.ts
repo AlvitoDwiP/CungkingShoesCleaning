@@ -1,4 +1,4 @@
-import { importOrdersBatch, saveSettings, state } from "../store";
+import { importOrdersBatch, importSpreadsheetRealData, saveSettings, state } from "../store";
 import type { ExpenseMode, OmzetBasis, Settings } from "../types";
 import { icons } from "../ui/icons";
 import { confirmModal } from "../ui/modal";
@@ -63,7 +63,7 @@ function renderMasterHub(): string {
             </div>
           </div>
           <div class="task-foot">
-            <span class="pill-status-tag">Kelola Layanan</span>
+            <span class="pill-status-tag">Kelola Treatment</span>
             <span class="circle-action-dark">${icons.services()}</span>
           </div>
         </div>
@@ -172,13 +172,16 @@ function renderPayrollTab(): string {
           <input id="st-f" class="mono" inputmode="decimal" value="${s.bagi_f}">
         </div>
         <div>
-          <label for="st-basis">Dasar Perhitungan Omzet</label>
-          <select id="st-basis">
-            <option value="terima" ${s.bagi_basis === "terima" ? "selected" : ""}>Pemasukan diterima</option>
-            <option value="nilai" ${s.bagi_basis === "nilai" ? "selected" : ""}>Nilai order masuk</option>
-          </select>
+          <label for="st-kas">Sisihkan Kas CSC (% dari Laba)</label>
+          <input id="st-kas" class="mono" inputmode="decimal" value="${s.bagi_kas ?? 0}">
         </div>
       </div>
+
+      <label for="st-basis">Dasar Perhitungan Omzet</label>
+      <select id="st-basis">
+        <option value="terima" ${s.bagi_basis === "terima" ? "selected" : ""}>Pemasukan diterima</option>
+        <option value="nilai" ${s.bagi_basis === "nilai" ? "selected" : ""}>Nilai order masuk</option>
+      </select>
 
       <label for="st-expmode">Posisi Pengeluaran Riil dalam Rumus Laba</label>
       <select id="st-expmode">
@@ -213,7 +216,8 @@ function renderImportTab(): string {
         Unggah file <code>.json</code> (ekspor <code>csc-orders</code>) atau file <code>.csv</code> dari aplikasi v1, atau muat 100 data dummy untuk testing.
         Kode order yang sudah ada di database akan otomatis dilewati agar tidak duplikat.
       </p>
-      <div class="acts" style="margin:10px 0 12px">
+      <div class="acts" style="margin:10px 0 12px;flex-wrap:wrap;gap:8px">
+        <button class="btn sm" id="btn-load-spreadsheet" type="button">Muat Data Asli Spreadsheet</button>
         <button class="btn sec sm" id="btn-load-dummy" type="button">Muat 100 Data Dummy</button>
       </div>
       <input id="imp-file" type="file" accept=".json,.csv">
@@ -330,6 +334,10 @@ export function bindSettings(rerender: () => void): void {
           100,
           Math.max(0, parseDec((document.getElementById("st-f") as HTMLInputElement).value))
         );
+        const bagi_kas = Math.min(
+          100,
+          Math.max(0, parseDec((document.getElementById("st-kas") as HTMLInputElement).value))
+        );
         const bagi_basis = (document.getElementById("st-basis") as HTMLSelectElement)
           .value as OmzetBasis;
         const expense_mode = (document.getElementById("st-expmode") as HTMLSelectElement)
@@ -349,6 +357,7 @@ export function bindSettings(rerender: () => void): void {
           bagi_bahan,
           bagi_tk,
           bagi_f,
+          bagi_kas,
           bagi_basis,
           expense_mode,
           rekening_bca,
@@ -371,6 +380,26 @@ export function bindSettings(rerender: () => void): void {
       };
     }
     return;
+  }
+
+  const loadSpreadsheetBtn = document.getElementById("btn-load-spreadsheet") as HTMLButtonElement | null;
+  if (loadSpreadsheetBtn) {
+    loadSpreadsheetBtn.onclick = async () => {
+      loadSpreadsheetBtn.disabled = true;
+      loadSpreadsheetBtn.textContent = "Memuat...";
+      try {
+        const res = await importSpreadsheetRealData();
+        toast(
+          `Data asli dimuat: ${res.expenses} pengeluaran, ${res.installments} cicilan, ${res.investments} investasi/wishlist, ${res.servicesUpdated} HPP layanan`
+        );
+        rerender();
+      } catch {
+        toast("Gagal memuat data asli spreadsheet");
+      } finally {
+        loadSpreadsheetBtn.disabled = false;
+        loadSpreadsheetBtn.textContent = "Muat Data Asli Spreadsheet";
+      }
+    };
   }
 
   const loadDummyBtn = document.getElementById("btn-load-dummy") as HTMLButtonElement | null;

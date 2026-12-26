@@ -4,6 +4,8 @@ export type OmzetBasis = "terima" | "nilai";
 export type ExpenseMode = "after_hpp" | "replace_bahan";
 export type SalaryType = "tetap" | "persen" | "kombinasi";
 export type NotaTheme = "teal" | "mono" | "light" | "custom";
+export type BookingStatus = "Menunggu" | "Diterima" | "Ditolak";
+export type BookingPayChoice = "later" | "dp" | "full";
 
 export interface Employee {
   id: string;
@@ -19,6 +21,8 @@ export interface DropPoint {
   id: string;
   nama: string;
   alamat?: string;
+  gambar?: string;
+  maps_url?: string;
   aktif: boolean;
   urutan: number;
 }
@@ -33,6 +37,7 @@ export interface Payment {
   tgl: string;
   jml: number;
   met: PaymentMethod;
+  pemegang?: string;
 }
 
 export interface Order {
@@ -56,11 +61,22 @@ export interface Order {
   payments: Payment[];
 }
 
+export interface HppComponentItem {
+  id: string;
+  bahan: string;
+  harga_beli: string;
+  qty: string;
+  biaya: number;
+}
+
 export interface Service {
   id: string;
   nama: string;
   harga: number;
+  hpp?: number;
+  hpp_items?: HppComponentItem[];
   estimasi_hari?: number;
+  gambar?: string;
   aktif: boolean;
   urutan: number;
 }
@@ -71,6 +87,33 @@ export interface Expense {
   keterangan: string;
   kategori: string;
   jumlah: number;
+  sumber_dana?: string;
+  reimburse_ke?: string;
+  reimburse_status?: "Sudah" | "Belum Diganti";
+  created_at: string;
+}
+
+export interface InstallmentItem {
+  id: string;
+  nama: string;
+  jatuh_tempo: number;
+  nominal: number;
+  total_bulan: number;
+  terbayar_bulan: number;
+  catatan?: string;
+  aktif: boolean;
+  created_at: string;
+}
+
+export interface InvestmentItem {
+  id: string;
+  jenis: "investasi" | "wishlist";
+  nama: string;
+  pihak: string;
+  nominal: number;
+  range_harga?: string;
+  jumlah?: number;
+  status?: string;
   created_at: string;
 }
 
@@ -89,6 +132,7 @@ export interface Settings {
   bagi_bahan: number;
   bagi_tk: number;
   bagi_f: number;
+  bagi_kas?: number;
   bagi_basis: OmzetBasis;
   expense_mode: ExpenseMode;
   rekening_bca: string;
@@ -114,17 +158,71 @@ export interface Settings {
 }
 
 export interface PublicCatalog {
-  services: Array<{ id: string; nama: string; harga: number; estimasi_hari: number }>;
-  dropPoints: Array<{ id: string; nama: string; alamat?: string }>;
+  services: Array<{
+    id: string;
+    nama: string;
+    harga: number;
+    estimasi_hari: number;
+    gambar?: string;
+  }>;
+  dropPoints: Array<{
+    id: string;
+    nama: string;
+    alamat?: string;
+    gambar?: string;
+    maps_url?: string;
+  }>;
   wa_admin: string;
   rekening_accounts: string[];
   qris_img: string;
   qris_label: string;
 }
 
+export interface CustomerBooking {
+  id: string;
+  kode: string;
+  nama: string;
+  wa: string;
+  alamat: string;
+  drop_point?: string;
+  items: OrderItem[];
+  harga: number;
+  deadline: string;
+  cat: string;
+  pay_choice: BookingPayChoice;
+  dp_amount: number;
+  bukti_tf?: string;
+  foto_sepatu?: string;
+  status: BookingStatus;
+  reject_reason?: string;
+  created_at: string;
+  order_id?: string;
+}
+
+export interface PublicTracking {
+  kode: string;
+  nama: string;
+  wa_masked: string;
+  alamat: string;
+  drop_point?: string;
+  items: OrderItem[];
+  harga: number;
+  dibayar: number;
+  deadline: string;
+  cat: string;
+  pay_choice: BookingPayChoice;
+  status: OrderStatus | BookingStatus;
+  reject_reason?: string;
+  confirmed: boolean;
+  masuk: string;
+  keluar: string | null;
+  updated_at: string;
+}
+
 export type RouteId =
   | "welcome"
   | "booking"
+  | "pantau"
   | "login"
   | "dash"
   | "baru"

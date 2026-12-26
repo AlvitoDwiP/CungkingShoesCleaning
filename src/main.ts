@@ -7,10 +7,17 @@ import { startSubscriptions, stopSubscriptions, subscribePublicCatalog } from ".
 import type { RouteId } from "./types";
 import { renderShell } from "./ui/layout";
 import { initCustomSelectObserver } from "./ui/custom-select";
+import { initTableScrollObserver } from "./ui/table-scroll";
+import {
+  DEFAULT_OWNER_EMAIL,
+  showChangePasswordModal,
+  showManageAccountsModal,
+} from "./utils/admin-accounts";
 import { confirmModal } from "./ui/modal";
+import { showAdminNotificationsModal } from "./ui/notifications";
 import { toast } from "./ui/toast";
 import { bindDashboard, renderDashboard } from "./views/dashboard";
-import { bindExpenses, renderExpenses } from "./views/expenses";
+import { bindExpenses, renderExpenses, setExpenseTab } from "./views/expenses";
 import { bindLogin, renderLogin } from "./views/login";
 import {
   bindOrderList,
@@ -32,14 +39,35 @@ import {
   setMasterTab,
 } from "./views/settings";
 import { bindBooking, renderBooking, setBookingPreset } from "./views/booking";
+import { bindPantau, renderPantau, setPantauKode } from "./views/pantau";
 import { bindWelcome, renderWelcome } from "./views/welcome";
 import { decodeBookingPrefill } from "./utils/booking-prefill";
 import { destroyWelcomeAnimations } from "./utils/welcome-motion";
 
+const ADMIN_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
+const LS_ADMIN_AUTH = "csc-local-admin";
+const LS_ADMIN_EMAIL = "csc-local-admin-email";
+const LS_ADMIN_LAST = "csc-admin-last-active";
+let localAdminEmail = (() => {
+  try {
+    return localStorage.getItem(LS_ADMIN_EMAIL) || DEFAULT_OWNER_EMAIL;
+  } catch {
+    return DEFAULT_OWNER_EMAIL;
+  }
+})();
+
 let currentUser: User | null = null;
 let localAdminAuthed = (() => {
   try {
-    return sessionStorage.getItem("csc-local-admin") === "1";
+    const authed = localStorage.getItem(LS_ADMIN_AUTH) === "1";
+    if (!authed) return false;
+    const last = Number(localStorage.getItem(LS_ADMIN_LAST) || "0");
+    if (last > 0 && Date.now() - last > ADMIN_TIMEOUT_MS) {
+      localStorage.removeItem(LS_ADMIN_AUTH);
+      localStorage.removeItem(LS_ADMIN_LAST);
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
@@ -47,6 +75,50 @@ let localAdminAuthed = (() => {
 
 function isAdminAuthed(): boolean {
   return isFirebaseConfigured ? Boolean(currentUser) : localAdminAuthed;
+}
+
+function touchAdminSession(): void {
+  if (!isAdminAuthed()) return;
+  try {
+    localStorage.setItem(LS_ADMIN_LAST, String(Date.now()));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+function expireAdminSession(notify = true): void {
+  localAdminAuthed = false;
+  try {
+    localStorage.removeItem(LS_ADMIN_AUTH);
+    localStorage.removeItem(LS_ADMIN_LAST);
+  } catch {
+    // Ignore storage error
+  }
+  if (auth && currentUser) {
+    void signOut(auth);
+  }
+  if (route !== "welcome" && route !== "booking" && route !== "pantau") {
+    route = "login";
+    pushUrl("/admin/login", true);
+    render();
+  }
+  if (notify) {
+    toast("Sesi admin berakhir (keluar > 15 menit). Silakan masuk kembali.");
+  }
+}
+
+function checkAdminSessionTimeout(): boolean {
+  if (!isAdminAuthed()) return false;
+  try {
+    const last = Number(localStorage.getItem(LS_ADMIN_LAST) || "0");
+    if (last > 0 && Date.now() - last > ADMIN_TIMEOUT_MS) {
+      expireAdminSession(true);
+      return true;
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return false;
 }
 
 const initial = parsePathname(window.location.pathname);
@@ -60,6 +132,8 @@ setMasterTab(initial.masterTab);
     const decoded = decodeBookingPrefill(bToken);
     if (decoded) setPendingBookingPrefill(decoded);
   }
+  const pKode = params.get("kode");
+  if (pKode) setPantauKode(pKode);
 }
 if (!window.location.search) {
   pushUrl(buildPath(route, getReportTab(), getMasterTab()), true);
@@ -198,12 +272,27 @@ function render(): void {
         if (preset) setBookingPreset(preset);
         navigate("booking");
         window.scrollTo({ top: 0 });
+      },
+      (kode) => {
+        setPantauKode(kode);
+        navigate("pantau");
+        window.scrollTo({ top: 0 });
       }
     );
     return;
   }
 
   destroyWelcomeAnimations();
+
+  if (route === "pantau") {
+    root.innerHTML = renderPantau();
+    bindPantau(
+      () => navigate("welcome"),
+      () => navigate(isAdminAuthed() ? "dash" : "login"),
+      toggleTheme
+    );
+    return;
+  }
 
   if (route === "booking") {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -235,7 +324,12 @@ function render(): void {
     bindBooking(
       () => navigate("welcome"),
       () => navigate(isAdminAuthed() ? "dash" : "login"),
-      toggleTheme
+      toggleTheme,
+      (kode) => {
+        setPantauKode(kode);
+        navigate("pantau");
+        window.scrollTo({ top: 0 });
+      }
     );
     return;
   }
@@ -248,10 +342,13 @@ function render(): void {
       root.innerHTML = renderLogin();
       bindLogin(
         () => navigate("welcome"),
-        () => {
+        (enteredEmail) => {
           localAdminAuthed = true;
+          localAdminEmail = enteredEmail || DEFAULT_OWNER_EMAIL;
           try {
-            sessionStorage.setItem("csc-local-admin", "1");
+            localStorage.setItem(LS_ADMIN_AUTH, "1");
+            localStorage.setItem(LS_ADMIN_EMAIL, localAdminEmail);
+            localStorage.setItem(LS_ADMIN_LAST, String(Date.now()));
           } catch {
             // Ignore storage error
           }
@@ -289,18 +386,34 @@ function render(): void {
       break;
   }
 
+  const activeEmail = currentUser?.email || localAdminEmail || DEFAULT_OWNER_EMAIL;
+
   root.innerHTML = renderShell(
     route,
     sidebarExpanded,
     mobileOpen,
-    currentUser?.email || "Owner (Lokal)",
+    currentUser?.email || `${localAdminEmail} (Lokal)`,
     viewHtml
   );
+
+  const changePassBtn = document.getElementById("btn-change-pass-top");
+  if (changePassBtn) {
+    changePassBtn.onclick = () => showChangePasswordModal(activeEmail);
+  }
+  const manageAccBtn = document.getElementById("btn-manage-acc-top");
+  if (manageAccBtn) {
+    manageAccBtn.onclick = () => showManageAccountsModal(activeEmail);
+  }
 
   // Bind shell controls
   document.querySelectorAll<HTMLElement>("[data-route]").forEach((el) => {
     el.onclick = () => navigate(el.dataset.route as RouteId);
   });
+
+  const notifBtn = document.getElementById("btn-notif-admin");
+  if (notifBtn) {
+    notifBtn.onclick = () => showAdminNotificationsModal(navigate);
+  }
 
   const sbToggle = document.getElementById("sb-toggle");
   if (sbToggle) {
@@ -351,9 +464,23 @@ function render(): void {
     };
   }
 
-  // Global Back button on every non-dashboard page
+  // Sub-page Back button returns to parent hub (Laporan / Master)
   const navBack = document.getElementById("btn-nav-back");
-  if (navBack) navBack.onclick = goBack;
+  if (navBack) {
+    navBack.onclick = () => {
+      if (route === "lap" && getReportTab()) {
+        setReportTab(null);
+        navigate("lap", true);
+        return;
+      }
+      if (route === "settings" && getMasterTab()) {
+        setMasterTab(null);
+        navigate("settings", true);
+        return;
+      }
+      goBack();
+    };
+  }
 
   ["btn-theme", "btn-theme-top"].forEach((id) => {
     const el = document.getElementById(id);
@@ -388,12 +515,20 @@ function render(): void {
     btn.onclick = () => {
       summaryOv?.classList.remove("open");
       const act = btn.dataset.summaryAction;
-      if (act === "expenses") navigate("expenses");
-      else if (act === "services") {
+      if (act === "expenses") {
+        setExpenseTab("harian");
+        navigate("expenses");
+      } else if (act === "hpp") {
+        setExpenseTab("hpp");
+        navigate("expenses");
+      } else if (act === "services") {
         setMasterTab("services");
         navigate("settings", true);
+      } else if (act === "per") {
+        setReportTab("per");
+        navigate("lap", true);
       } else if (act === "harian") {
-        setReportTab("harian");
+        setReportTab("per");
         navigate("lap", true);
       }
     };
@@ -424,7 +559,8 @@ function render(): void {
         if (!ok) return;
         localAdminAuthed = false;
         try {
-          sessionStorage.removeItem("csc-local-admin");
+          localStorage.removeItem(LS_ADMIN_AUTH);
+          localStorage.removeItem(LS_ADMIN_LAST);
         } catch {
           // Ignore storage error
         }
@@ -452,7 +588,7 @@ function render(): void {
       bindServices();
       break;
     case "expenses":
-      bindExpenses();
+      bindExpenses(render);
       break;
     case "lap":
       bindReports(() => {
@@ -480,6 +616,36 @@ window.addEventListener("popstate", () => {
 
 initTheme();
 initCustomSelectObserver();
+initTableScrollObserver();
+
+// Track 15-minute away/inactivity timeout for admin sessions
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    touchAdminSession();
+  } else {
+    if (!checkAdminSessionTimeout()) {
+      touchAdminSession();
+    }
+  }
+});
+window.addEventListener("pagehide", touchAdminSession);
+window.addEventListener("focus", () => {
+  if (!checkAdminSessionTimeout()) touchAdminSession();
+});
+let lastTouchBeat = 0;
+(["pointerdown", "keydown"] as const).forEach((evt) => {
+  window.addEventListener(
+    evt,
+    () => {
+      const now = Date.now();
+      if (now - lastTouchBeat > 30000) {
+        lastTouchBeat = now;
+        if (!checkAdminSessionTimeout()) touchAdminSession();
+      }
+    },
+    { passive: true }
+  );
+});
 
 if (!isFirebaseConfigured || !auth) {
   startSubscriptions(render);
@@ -488,7 +654,10 @@ if (!isFirebaseConfigured || !auth) {
   onAuthStateChanged(auth, (user) => {
     currentUser = user;
     if (user) {
-      startSubscriptions(render);
+      if (!checkAdminSessionTimeout()) {
+        touchAdminSession();
+        startSubscriptions(render);
+      }
     } else {
       stopSubscriptions();
     }

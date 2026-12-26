@@ -51,7 +51,7 @@ test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel,
   });
 
   assert.equal(state.syncStatus, "local");
-  assert.equal(state.services.length, 14);
+  assert.equal(state.services.length, 15);
   assert.ok(updates >= 1);
 
   // 1. Create order with DP 20.000 of 50.000
@@ -68,27 +68,20 @@ test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel,
   assert.equal(orderDibayar(o1), 20000);
   assert.equal(orderSisa(o1), 30000);
 
-  // 2. Block Masuk -> Dicuci if nota not downloaded yet, then mark & advance
-  await assert.rejects(
-    () => advanceOrderStatus(o1.id),
-    /Nota PNG/
-  );
+  // 2. Order created by admin starts at Dicuci; block Dicuci -> Selesai when unpaid
   await markNotaDownloaded(o1.id);
-  assert.equal(await advanceOrderStatus(o1.id), "Dicuci");
-  assert.equal(await advanceOrderStatus(o1.id), "Selesai");
-
-  // 3. Block Diambil when unpaid
   await assert.rejects(
     () => advanceOrderStatus(o1.id),
     /Lunasi pembayaran dulu/
   );
 
-  // 4. Pay remaining 30.000, then advance to Diambil
+  // 3. Pay remaining 30.000, then advance to Selesai and Diambil
   await addOrderPayment(o1.id, {
     tgl: new Date().toISOString(),
     jml: 30000,
     met: "QRIS",
   });
+  assert.equal(await advanceOrderStatus(o1.id), "Selesai");
   assert.equal(await advanceOrderStatus(o1.id), "Diambil");
   const updatedO1 = state.orders.find((x) => x.id === o1.id)!;
   assert.equal(orderSisa(updatedO1), 0);
@@ -121,6 +114,7 @@ test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel,
   assert.ok(!state.services.some((s) => s.id === "svc_custom"));
 
   // 7. Expenses CRUD
+  const expBefore = state.expenses.length;
   const todayStr = new Date().toISOString().slice(0, 10);
   await saveExpense({
     id: "exp_1",
@@ -130,7 +124,7 @@ test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel,
     jumlah: 10000,
     created_at: new Date().toISOString(),
   });
-  assert.equal(state.expenses.length, 1);
+  assert.equal(state.expenses.length, expBefore + 1);
 
   // 8. Report calculation: after_hpp vs replace_bahan
   const now = new Date();
@@ -152,7 +146,7 @@ test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel,
   assert.equal(rep1.om, 50000);
   assert.equal(rep1.expTot, 10000);
   assert.equal(rep1.fin, 18335);
-  assert.equal(rep1.fj + rep1.ay, rep1.fin);
+  assert.equal(rep1.fj + rep1.ay + rep1.kas, rep1.fin);
 
   // replace_bahan: tk = 13335, fin = 50000 - 13335 - 10000 = 26665
   const rep2 = calcPeriodReport(
@@ -165,7 +159,7 @@ test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel,
   assert.equal(rep2.fin, 26665);
 
   await deleteExpense("exp_1");
-  assert.equal(state.expenses.length, 0);
+  assert.equal(state.expenses.length, expBefore);
 
   // 9. Payroll & Settings
   await togglePayrollDone(P.key, "f");

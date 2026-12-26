@@ -302,7 +302,7 @@ export async function generateNotaPNG(
   g.textAlign = "left";
   g.strokeText(cfg.title, X, 175);
 
-  const lg = await loadImg(cfg.logo || "/icons/logo-full.png");
+  const lg = await loadImg(cfg.logo || "/icons/logo-full.webp");
   if (lg) {
     const maxW = 330;
     const maxH = 175;

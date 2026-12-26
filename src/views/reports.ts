@@ -1,4 +1,11 @@
-import { state, togglePayrollDone } from "../store";
+import {
+  closePeriodBook,
+  deleteExpense,
+  saveExpense,
+  state,
+  togglePayrollDone,
+} from "../store";
+import { showExpenseModal } from "./expenses";
 import { icons } from "../ui/icons";
 import { confirmModal } from "../ui/modal";
 import { toast } from "../ui/toast";
@@ -15,7 +22,7 @@ import {
   triggerDownload,
 } from "../utils/report-pdf";
 
-export type ReportTab = "harian" | "per" | null;
+export type ReportTab = "harian" | "per" | "kas" | null;
 
 let lapMode: ReportTab = null;
 let lapDate = ymd(new Date());
@@ -44,81 +51,6 @@ function tableCard(headers: string[], rowsHtml: string): string {
   `;
 }
 
-function renderHarian(): string {
-  const active = state.orders.filter((o) => o.status !== "Dibatalkan");
-  const onDate = (iso: string | null | undefined) =>
-    Boolean(iso && ymd(new Date(iso)) === lapDate);
-
-  const masuk = active.filter((o) => onDate(o.masuk));
-  const keluar = active.filter((o) => onDate(o.keluar));
-  const pay = active
-    .flatMap((o) => (o.payments || []).map((p) => ({ ...p, o })))
-    .filter((p) => onDate(p.tgl));
-  const expDay = state.expenses.filter((e) => e.tanggal === lapDate);
-
-  const totPay = pay.reduce((a, p) => a + p.jml, 0);
-  const totExp = expDay.reduce((a, e) => a + e.jumlah, 0);
-
-  return `
-    <h2 class="sec-title">Laporan Harian</h2>
-    <input type="date" id="lap-date" value="${lapDate}" style="max-width:240px">
-
-    <h2 class="sec-title">Pembayaran Masuk — ${rp(totPay)}</h2>
-    ${tableCard(
-    ["Kode", "Nama", "Metode", "Jumlah"],
-    pay
-      .map(
-        (p) =>
-          `<tr><td class="mono">${esc(p.o.kode)}</td><td>${esc(
-            p.o.nama
-          )}</td><td>${esc(p.met)}</td><td class="mono">${rp(p.jml)}</td></tr>`
-      )
-      .join("")
-  )}
-
-    <h2 class="sec-title">Pengeluaran Hari Ini — ${rp(totExp)}</h2>
-    ${tableCard(
-    ["Kategori", "Keterangan", "Nominal"],
-    expDay
-      .map(
-        (e) =>
-          `<tr><td>${esc(e.kategori)}</td><td>${esc(
-            e.keterangan
-          )}</td><td class="mono">${rp(e.jumlah)}</td></tr>`
-      )
-      .join("")
-  )}
-
-    <h2 class="sec-title">Cucian Masuk (${masuk.length})</h2>
-    ${tableCard(
-    ["Kode", "Nama", "Sepatu", "Layanan"],
-    masuk
-      .map(
-        (o) =>
-          `<tr><td class="mono">${esc(o.kode)}</td><td>${esc(
-            o.nama
-          )}</td><td>${esc(o.sepatu)}</td><td>${esc(o.layanan)}</td></tr>`
-      )
-      .join("")
-  )}
-
-    <h2 class="sec-title">Cucian Keluar / Diambil (${keluar.length})</h2>
-    ${tableCard(
-    ["Kode", "Nama", "Sepatu", "Total"],
-    keluar
-      .map(
-        (o) =>
-          `<tr><td class="mono">${esc(o.kode)}</td><td>${esc(
-            o.nama
-          )}</td><td>${esc(o.sepatu)}</td><td class="mono">${rp(
-            o.harga
-          )}</td></tr>`
-      )
-      .join("")
-  )}
-  `;
-}
-
 function renderPeriode(): string {
   const s = state.settings;
   const list = buildPeriods(state.orders, s.per_sd, s.per_ed);
@@ -139,7 +71,8 @@ function renderPeriode(): string {
     s,
     state.payroll,
     P,
-    state.employees
+    state.employees,
+    state.services
   );
   lastReport = D;
 
@@ -162,7 +95,7 @@ function renderPeriode(): string {
 
   return `
     <h2 class="sec-title">Periode Laporan</h2>
-    <div class="card">
+    <div class="card filter-compact-card">
       <label for="per-sel">Pilih Periode Payroll (Tgl ${s.per_sd} – ${s.per_ed})</label>
       <select id="per-sel">
         ${list
@@ -174,9 +107,9 @@ function renderPeriode(): string {
       )
       .join("")}
       </select>
-      <div class="row" style="margin-top:8px">
+      <div class="row row-2-mobile" style="margin-top:6px">
         <div>
-          <label for="cust-a">Rentang Kustom: Dari</label>
+          <label for="cust-a">Dari Tanggal</label>
           <input type="date" id="cust-a" value="${custRange.a}">
         </div>
         <div>
@@ -195,6 +128,28 @@ function renderPeriode(): string {
       <div class="card stat"><span>Cucian Masuk (Pasang)</span><b class="mono">${D.pasang}</b></div>
       <div class="card stat"><span>Order Keluar</span><b class="mono">${D.nok}</b></div>
       <div class="card stat"><span>Pengeluaran Riil</span><b class="mono">${rp(D.expTot)}</b></div>
+    </div>
+
+    <div class="card" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div>
+        <div style="font-size:13px;font-weight:700">
+          ${
+            D.dn.f && D.dn.a && D.empSalaries.every((x) => x.done)
+              ? `Tutup Buku Periode Ini: <span class="pay-badge paid">Selesai ✓</span>`
+              : new Date().getDate() === s.per_ed || perIdx > 0
+              ? `Waktunya Tutup Buku (Tgl ${s.per_ed}) <span class="pay-badge dp">Belum Selesai</span>`
+              : `Status Tutup Buku <span class="pay-badge dp">Periode Berjalan</span>`
+          }
+        </div>
+        <div class="muted" style="font-size:12px;margin-top:2px">
+          Periode ${dmy(P.a)} – ${dmy(P.b)} · Tgl ${s.per_sd} otomatis buka periode baru.
+        </div>
+      </div>
+      ${
+        !(D.dn.f && D.dn.a && D.empSalaries.every((x) => x.done))
+          ? `<button class="btn sm" id="btn-tutup-buku" type="button">Tutup Buku &amp; Cairkan Semua</button>`
+          : ""
+      }
     </div>
 
     <h2 class="sec-title">Perhitungan Laba (${s.expense_mode === "replace_bahan"
@@ -219,6 +174,19 @@ function renderPeriode(): string {
           `
     }
           <tr><td><strong>Laba Final</strong></td><td class="mono"><strong>${rp(D.fin)}</strong></td></tr>
+          ${
+            D.kas > 0
+              ? `
+            <tr><td>Sisihkan Kas CSC (${pc(s.bagi_kas || 0)}%)</td><td class="mono">${rp(D.kas)}</td></tr>
+            <tr><td><strong>Laba Bersih Dibagi</strong></td><td class="mono"><strong>${rp(D.netDist)}</strong></td></tr>
+          `
+              : ""
+          }
+          ${
+            D.hppReal > 0
+              ? `<tr><td class="muted">Pembanding: HPP Riil per Treatment</td><td class="mono">${rp(D.hppReal)}</td></tr>`
+              : ""
+          }
         </tbody>
       </table>
     </div>
@@ -226,13 +194,13 @@ function renderPeriode(): string {
     <h2 class="sec-title">Pembagian Profit CSC · ${dmy(P.a)} – ${dmy(P.b)}</h2>
     <div class="card scroll">
       <table>
-        <thead><tr><th>Keterangan</th><th>Fajrin</th><th>Ayong</th></tr></thead>
+        <thead><tr><th>Keterangan</th><th>Fajrin</th><th>Ayong</th>${D.kas > 0 ? "<th>Kas CSC</th>" : ""}</tr></thead>
         <tbody>
-          <tr><td>Margin usaha bersih (${rp(D.fin)})</td><td></td><td></td></tr>
-          <tr><td>Bagian ${pc(s.bagi_f)}%</td><td class="mono">${rp(D.fj)}</td><td></td></tr>
-          <tr><td>Bagian ${pc(100 - s.bagi_f)}%</td><td></td><td class="mono">${rp(D.ay)}</td></tr>
-          <tr><td><strong>Grand Total</strong></td><td class="mono"><strong>${rp(D.fj)}</strong></td><td class="mono"><strong>${rp(D.ay)}</strong></td></tr>
-          <tr><td>Status Pencairan</td><td>${doneBtn("f", D.dn.f)}</td><td>${doneBtn("a", D.dn.a)}</td></tr>
+          <tr><td>Margin usaha bersih (${rp(D.netDist)})</td><td></td><td></td>${D.kas > 0 ? `<td class="mono">${rp(D.kas)}</td>` : ""}</tr>
+          <tr><td>Bagian ${pc(s.bagi_f)}%</td><td class="mono">${rp(D.fj)}</td><td></td>${D.kas > 0 ? "<td></td>" : ""}</tr>
+          <tr><td>Bagian ${pc(100 - s.bagi_f)}%</td><td></td><td class="mono">${rp(D.ay)}</td>${D.kas > 0 ? "<td></td>" : ""}</tr>
+          <tr><td><strong>Grand Total</strong></td><td class="mono"><strong>${rp(D.fj)}</strong></td><td class="mono"><strong>${rp(D.ay)}</strong></td>${D.kas > 0 ? `<td class="mono"><strong>${rp(D.kas)}</strong></td>` : ""}</tr>
+          <tr><td>Status Pencairan</td><td>${doneBtn("f", D.dn.f)}</td><td>${doneBtn("a", D.dn.a)}</td>${D.kas > 0 ? "<td><span class=\"pay-badge paid\">Kas Usaha</span></td>" : ""}</tr>
         </tbody>
       </table>
     </div>
@@ -271,18 +239,83 @@ function renderPeriode(): string {
         .join("")
     )}
 
-    <h2 class="sec-title">Rekap per Layanan</h2>
+    <h2 class="sec-title">Rekap Pemegang Dana Masuk</h2>
     ${tableCard(
-      ["Layanan", "Pasang", "Nilai"],
-      Object.keys(D.lay)
-        .map(
-          (k) =>
-            `<tr><td>${esc(k)}</td><td class="mono">${D.lay[k].n}</td><td class="mono">${rp(
-              D.lay[k].t
-            )}</td></tr>`
-        )
+      ["Pemegang Dana", "Total Diterima"],
+      Object.keys(D.holders)
+        .map((k) => `<tr><td><strong>${esc(k)}</strong></td><td class="mono">${rp(D.holders[k])}</td></tr>`)
         .join("")
     )}
+
+    <h2 class="sec-title">Rekap per Treatment &amp; HPP</h2>
+    ${tableCard(
+      ["Treatment", "Pasang", "Nilai", "HPP Treatment", "Est. Margin"],
+      Object.keys(D.lay)
+        .map((k) => {
+          const item = D.lay[k];
+          const hasHpp = item.hpp > 0;
+          return `<tr><td>${esc(k)}</td><td class="mono">${item.n}</td><td class="mono">${rp(item.t)}</td><td class="mono">${hasHpp ? rp(item.hpp) : "-"}</td><td class="mono">${hasHpp ? rp(item.t - item.hpp) : "-"}</td></tr>`;
+        })
+        .join("")
+    )}
+
+    <h2 class="sec-title">Pengeluaran &amp; Reimburse Periode (${D.expList.length})</h2>
+    ${tableCard(
+      ["Tanggal", "Pengeluaran", "Sumber / Ganti", "Status", "Nominal"],
+      D.expList
+        .map((e) => {
+          const isTalangan = Boolean(
+            e.reimburse_ke || (e.sumber_dana && e.sumber_dana !== "DANA CSC")
+          );
+          const isPend = isTalangan && e.reimburse_status === "Belum Diganti";
+          const srcLabel =
+            e.sumber_dana || (e.reimburse_ke ? `Talangan ${e.reimburse_ke}` : "DANA CSC");
+          return `<tr>
+            <td class="mono">${dmy(new Date(`${e.tanggal}T00:00:00`))}</td>
+            <td>${esc(e.keterangan)}</td>
+            <td>${esc(srcLabel)}</td>
+            <td>${
+              isTalangan
+                ? `<span class="pay-badge ${isPend ? "unpaid" : "paid"}">${isPend ? "Belum Diganti" : "Sudah Diganti"}</span>`
+                : `<span class="muted">Kas CSC</span>`
+            }</td>
+            <td class="mono">${rp(e.jumlah)}</td>
+          </tr>`;
+        })
+        .join("")
+    )}
+
+    ${
+      state.installments.length
+        ? `
+    <h2 class="sec-title">Cicilan Alat (${state.installments.length})</h2>
+    ${tableCard(
+      ["Barang", "Jatuh Tempo", "Nominal / Bln", "Tenor"],
+      state.installments
+        .map(
+          (c) =>
+            `<tr><td><strong>${esc(c.nama)}</strong></td><td class="mono">Tgl ${c.jatuh_tempo}</td><td class="mono">${rp(c.nominal)}</td><td class="mono">${c.terbayar_bulan}/${c.total_bulan} bln</td></tr>`
+        )
+        .join("")
+    )}`
+        : ""
+    }
+
+    ${
+      state.investments.length
+        ? `
+    <h2 class="sec-title">Modal / Investasi &amp; Wishlist (${state.investments.length})</h2>
+    ${tableCard(
+      ["Jenis", "Item", "Pihak", "Nominal / Range"],
+      state.investments
+        .map(
+          (x) =>
+            `<tr><td>${x.jenis === "investasi" ? "Investasi" : "Wishlist"}</td><td><strong>${esc(x.nama)}</strong></td><td>${esc(x.pihak)}</td><td class="mono">${x.nominal > 0 ? rp(x.nominal) : esc(x.range_harga || "-")}</td></tr>`
+        )
+        .join("")
+    )}`
+        : ""
+    }
 
     <div class="acts" style="margin-top:16px">
       <button class="btn" id="btn-per-pdf" type="button">UNDUH PDF</button>
@@ -291,7 +324,84 @@ function renderPeriode(): string {
   `;
 }
 
+function renderKasReimburseReport(): string {
+  const activeOrders = state.orders.filter((o) => o.status !== "Dibatalkan");
+  const holders: Record<string, number> = {};
+  activeOrders.forEach((o) => {
+    (o.payments || []).forEach((p) => {
+      const h = (p.pemegang || "Kas CSC").trim() || "Kas CSC";
+      holders[h] = (holders[h] || 0) + p.jml;
+    });
+  });
+
+  const pendingList = state.expenses.filter((e) => e.reimburse_status === "Belum Diganti");
+  const pendingTotal = pendingList.reduce((a, e) => a + e.jumlah, 0);
+  const byPartner: Record<string, number> = {};
+  pendingList.forEach((e) => {
+    const p = e.reimburse_ke || e.sumber_dana || "Partner";
+    byPartner[p] = (byPartner[p] || 0) + e.jumlah;
+  });
+
+  return `
+    <div class="stat-grid" style="margin-bottom:14px">
+      <div class="card stat"><span>Total Belum Diganti</span><b class="mono">${rp(pendingTotal)}</b></div>
+      ${Object.keys(byPartner)
+        .map(
+          (k) =>
+            `<div class="card stat"><span>Ganti ${esc(k)}</span><b class="mono">${rp(byPartner[k])}</b></div>`
+        )
+        .join("")}
+    </div>
+
+    <h2 class="sec-title">Rekap Uang Masuk per Pemegang Dana</h2>
+    ${tableCard(
+      ["Pemegang Dana", "Total Uang Masuk"],
+      Object.keys(holders)
+        .map((k) => `<tr><td><strong>${esc(k)}</strong></td><td class="mono">${rp(holders[k])}</td></tr>`)
+        .join("")
+    )}
+
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 class="sec-title" style="margin:0">Pengeluaran &amp; Talangan (${state.expenses.length})</h2>
+      <button class="btn sm" id="lap-add-exp" type="button">+ Catat Pengeluaran</button>
+    </div>
+    ${tableCard(
+      ["Tanggal", "Pengeluaran", "Sumber / Ganti", "Status", "Nominal", "Aksi"],
+      state.expenses
+        .map((e) => {
+          const isTalangan = Boolean(
+            e.reimburse_ke || (e.sumber_dana && e.sumber_dana !== "DANA CSC")
+          );
+          const isPend = isTalangan && e.reimburse_status === "Belum Diganti";
+          const srcLabel =
+            e.sumber_dana || (e.reimburse_ke ? `Talangan ${e.reimburse_ke}` : "DANA CSC");
+          return `<tr>
+            <td class="mono">${dmy(new Date(`${e.tanggal}T00:00:00`))}</td>
+            <td>${esc(e.keterangan)}</td>
+            <td>${esc(srcLabel)}</td>
+            <td>${
+              isTalangan
+                ? `<span class="pay-badge ${isPend ? "unpaid" : "paid"}">${isPend ? "Belum Diganti" : "Sudah Diganti"}</span>`
+                : `<span class="muted">Kas CSC</span>`
+            }</td>
+            <td class="mono">${rp(e.jumlah)}</td>
+            <td>
+              <div class="acts">
+                ${isPend ? `<button class="btn sm" data-lap-reim="${e.id}" type="button">Sudah Diganti</button>` : ""}
+                <button class="btn sec xs" data-lap-edit-exp="${e.id}" type="button">EDIT</button>
+                <button class="btn sec xs" data-lap-del-exp="${e.id}" type="button">HAPUS</button>
+              </div>
+            </td>
+          </tr>`;
+        })
+        .join("")
+    )}
+  `;
+}
+
 function renderReportHub(): string {
+  const pendingReim = state.expenses.filter((e) => e.reimburse_status === "Belum Diganti").length;
+
   return `
     <div class="page-medium">
       <div class="sec-head">
@@ -302,37 +412,37 @@ function renderReportHub(): string {
       </div>
 
       <div class="bento-2" style="margin-top:16px">
-        <div class="bento-card lime-card lead-card" data-lap-mode="harian" role="button" tabindex="0">
+        <div class="bento-card lime-card lead-card" data-lap-mode="per" role="button" tabindex="0">
           <div class="task-head">
-            <span class="soft-chip dark-ink">Harian</span>
-            <span class="circle-icon-sm">${icons.arrowUpRight()}</span>
-          </div>
-          <div>
-            <div class="lead-name" style="font-size:18px">Laporan Harian</div>
-            <div class="task-sub" style="margin-top:6px">
-              Lihat pembayaran masuk, pengeluaran operasional, cucian masuk, dan cucian keluar pada tanggal tertentu.
-            </div>
-          </div>
-          <div class="task-foot">
-            <span class="pill-status-tag">Buka Harian</span>
-            <span class="circle-action-dark">${icons.calendar()}</span>
-          </div>
-        </div>
-
-        <div class="bento-card lead-card" data-lap-mode="per" role="button" tabindex="0">
-          <div class="task-head">
-            <span class="soft-chip">Payroll</span>
+            <span class="soft-chip dark-ink">Payroll &amp; Tutup Buku</span>
             <span class="circle-icon-sm">${icons.arrowUpRight()}</span>
           </div>
           <div>
             <div class="lead-name" style="font-size:18px">Laporan Periode Gaji</div>
             <div class="task-sub" style="margin-top:6px">
-              Rekap omzet, HPP &amp; pengeluaran riil, pembagian profit Fajrin &amp; Ayong, status DONE, dan ekspor PDF/CSV.
+              Rekap omzet, HPP, Kas CSC, pembagian profit Fajrin &amp; Ayong, gaji karyawan, tutup buku, dan ekspor PDF/CSV.
             </div>
           </div>
           <div class="task-foot">
             <span class="pill-status-tag">Buka Periode</span>
             <span class="circle-action-dark">${icons.lap()}</span>
+          </div>
+        </div>
+
+        <div class="bento-card lead-card" data-lap-mode="kas" role="button" tabindex="0">
+          <div class="task-head">
+            <span class="soft-chip">${pendingReim ? `${pendingReim} Belum Diganti` : "Kas & Talangan"}</span>
+            <span class="circle-icon-sm">${icons.arrowUpRight()}</span>
+          </div>
+          <div>
+            <div class="lead-name" style="font-size:18px">Pemegang Dana &amp; Reimburse</div>
+            <div class="task-sub" style="margin-top:6px">
+              Rekap uang masuk per pemegang (Kas CSC, Fajrin, Ayong) serta daftar talangan pengeluaran yang perlu diganti.
+            </div>
+          </div>
+          <div class="task-foot">
+            <span class="pill-status-tag">Buka Reimburse</span>
+            <span class="circle-action-dark">${icons.expenses()}</span>
           </div>
         </div>
       </div>
@@ -345,12 +455,22 @@ export function renderReports(): string {
     return renderReportHub();
   }
 
+  const titles: Record<Exclude<ReportTab, null>, string> = {
+    harian: "Laporan Harian",
+    per: "Laporan Periode Gaji",
+    kas: "Pemegang Dana & Reimburse",
+  };
+
+  let body = "";
+  if (lapMode === "kas") body = renderKasReimburseReport();
+  else body = renderPeriode();
+
   return `
     <div class="page-medium">
       <div class="sec-head">
-        <h2 class="sec-title">${lapMode === "per" ? "Laporan Periode Gaji" : "Laporan Harian"}</h2>
+        <h2 class="sec-title">${titles[lapMode]}</h2>
       </div>
-      ${lapMode === "per" ? renderPeriode() : renderHarian()}
+      ${body}
     </div>
   `;
 }
@@ -391,6 +511,57 @@ export function bindReports(rerender: () => void): void {
       };
     }
   });
+
+  document.getElementById("lap-add-exp")?.addEventListener("click", () => showExpenseModal());
+  document.querySelectorAll<HTMLButtonElement>("[data-lap-edit-exp]").forEach((btn) => {
+    btn.onclick = () => {
+      const exp = state.expenses.find((e) => e.id === btn.dataset.lapEditExp);
+      if (exp) showExpenseModal(exp);
+    };
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-lap-del-exp]").forEach((btn) => {
+    btn.onclick = async () => {
+      const exp = state.expenses.find((e) => e.id === btn.dataset.lapDelExp);
+      if (!exp) return;
+      const ok = await confirmModal({
+        title: "Hapus Pengeluaran",
+        message: `Hapus catatan "${esc(exp.keterangan)}" senilai ${rp(exp.jumlah)}?`,
+        confirmText: "Ya, Hapus",
+        danger: true,
+      });
+      if (!ok) return;
+      await deleteExpense(exp.id);
+      toast("Pengeluaran dihapus");
+    };
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-lap-reim]").forEach((btn) => {
+    btn.onclick = async () => {
+      const exp = state.expenses.find((e) => e.id === btn.dataset.lapReim);
+      if (!exp) return;
+      await saveExpense({ ...exp, reimburse_status: "Sudah" });
+      toast("Reimburse ditandai Sudah Diganti");
+    };
+  });
+
+  const tutupBukuBtn = document.getElementById("btn-tutup-buku");
+  if (tutupBukuBtn) {
+    tutupBukuBtn.onclick = async () => {
+      if (!lastReport) return;
+      const totEmp = lastReport.empSalaries.reduce((a, x) => a + x.total, 0);
+      const ok = await confirmModal({
+        title: "Tutup Buku Periode",
+        message: `Tandai seluruh gaji karyawan (${rp(totEmp)}) serta bagi hasil Fajrin (${rp(lastReport.fj)}) dan Ayong (${rp(lastReport.ay)}) sebagai DONE?`,
+        confirmText: "Ya, Tutup Buku",
+      });
+      if (!ok) return;
+      await closePeriodBook(
+        lastReport.P.key,
+        lastReport.empSalaries.map((x) => x.emp.id)
+      );
+      toast("Tutup buku periode berhasil — semua pencairan ditandai DONE");
+    };
+  }
 
   document.querySelectorAll<HTMLButtonElement>("[data-done]").forEach((b) => {
     b.onclick = async () => {

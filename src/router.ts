@@ -11,6 +11,7 @@ export interface ParsedRoute {
 const ROUTE_PATHS: Record<RouteId, string> = {
   welcome: "/",
   booking: "/booking",
+  pantau: "/pantau",
   login: "/admin/login",
   dash: "/admin/dashboard",
   baru: "/admin/order-baru",
@@ -29,6 +30,9 @@ export function parsePathname(pathname: string): ParsedRoute {
   }
   if (clean === "/booking") {
     return { route: "booking", reportTab: null, masterTab: null };
+  }
+  if (clean === "/pantau") {
+    return { route: "pantau", reportTab: null, masterTab: null };
   }
   if (clean === "/admin/login") {
     return { route: "login", reportTab: null, masterTab: null };
@@ -53,6 +57,9 @@ export function parsePathname(pathname: string): ParsedRoute {
   }
   if (clean === "/admin/laporan/periode") {
     return { route: "lap", reportTab: "per", masterTab: null };
+  }
+  if (clean === "/admin/laporan/kas") {
+    return { route: "lap", reportTab: "kas", masterTab: null };
   }
   if (clean === "/admin/master") {
     return { route: "settings", reportTab: null, masterTab: null };
@@ -87,6 +94,7 @@ export function buildPath(
   if (route === "lap") {
     if (reportTab === "harian") return "/admin/laporan/harian";
     if (reportTab === "per") return "/admin/laporan/periode";
+    if (reportTab === "kas") return "/admin/laporan/kas";
     return "/admin/laporan";
   }
   if (route === "settings") {

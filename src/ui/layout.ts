@@ -4,6 +4,7 @@ import { rp, tglShort, ymd } from "../utils/format";
 import { getReportTab } from "../views/reports";
 import { getMasterTab } from "../views/settings";
 import { icons } from "./icons";
+import { getAdminNotificationCount } from "./notifications";
 
 export interface NavItem {
   id: RouteId;
@@ -50,7 +51,7 @@ export function renderShell(
     <div class="shell">
       <header class="topbar">
         <div class="tb-left" data-route="dash" role="button" tabindex="0">
-          <img class="brand-ic" src="/icons/logo-icon.png" alt="Cungking.Shoescleaning">
+          <img class="brand-ic" src="/icons/logo-icon.webp" alt="Cungking.Shoescleaning">
           <div class="brand-name">
             <strong>cungkingShoesCleaning</strong>
             <span>Dashboard</span>
@@ -78,6 +79,24 @@ export function renderShell(
             <span>Hari Ini</span>
             <b class="mono">${rp(uangHariIni)}</b>
           </div>
+          ${(() => {
+            const notifCount = getAdminNotificationCount();
+            return `
+          <button
+            class="circle-btn notif-btn"
+            id="btn-notif-admin"
+            type="button"
+            aria-label="Notifikasi (${notifCount})"
+            title="Notifikasi Admin"
+          >
+            ${icons.bell()}
+            ${
+              notifCount > 0
+                ? `<span class="notif-badge mono">${notifCount > 99 ? "99+" : notifCount}</span>`
+                : ""
+            }
+          </button>`;
+          })()}
           <button
             class="circle-btn"
             id="btn-theme-top"
@@ -97,12 +116,22 @@ export function renderShell(
             >
               <img
                 class="top-avatar"
-                src="/icons/avatar-admin.png"
+                src="/icons/avatar-admin.webp"
                 alt="Admin (${userEmail})"
               >
             </button>
             <div class="admin-bubble" id="admin-bubble" role="menu">
               <div class="ab-user">${userEmail}</div>
+              <button class="btn sec sm full" data-route="settings" type="button" role="menuitem" style="margin-bottom:6px">
+                ${icons.settings()}
+                <span>Master &amp; Pengaturan</span>
+              </button>
+              <button class="btn sec sm full" id="btn-change-pass-top" type="button" role="menuitem" style="margin-bottom:6px">
+                <span>Ganti Kata Sandi</span>
+              </button>
+              <button class="btn sec sm full" id="btn-manage-acc-top" type="button" role="menuitem" style="margin-bottom:6px">
+                <span>Tambah / Kelola Akun</span>
+              </button>
               <button class="btn danger sm full" id="btn-logout-top" type="button" role="menuitem">
                 ${icons.logout()}
                 <span>Keluar</span>
@@ -186,22 +215,29 @@ export function renderShell(
             <div class="dp-row"><span>Omzet Hari Ini</span><b class="mono">${rp(uangHariIni)}</b></div>
           </div>
           <div class="dp-block">
-            <div class="dp-label">Pengaturan Aktif</div>
-            <div class="dp-row"><span>Payroll</span><b class="mono">Tgl ${state.settings.per_sd}–${state.settings.per_ed}</b></div>
-            <div class="dp-row"><span>Bagi Hasil</span><b class="mono">${state.settings.bagi_f}/${100 - state.settings.bagi_f}%</b></div>
+            <div class="dp-label">Keuangan Cepat</div>
+            <div class="dp-row"><span>Talangan Blm Diganti</span><b class="mono">${rp(
+              state.expenses
+                .filter((e) => e.reimburse_status === "Belum Diganti")
+                .reduce((a, e) => a + e.jumlah, 0)
+            )}</b></div>
+            <div class="dp-row"><span>Cicilan Aktif</span><b class="mono">${
+              state.installments.filter((c) => c.aktif && c.terbayar_bulan < c.total_bulan).length
+            }</b></div>
+            <div class="dp-row"><span>Kas CSC</span><b class="mono">${state.settings.bagi_kas ?? 0}%</b></div>
           </div>
           <div class="dp-block">
             <div class="dp-label">Akses Cepat</div>
             <div class="dp-actions">
-              <button class="dp-pill-btn lime" data-summary-action="expenses" type="button">Pengeluaran Riil</button>
-              <button class="dp-pill-btn" data-summary-action="services" type="button">Tipe Cuci &amp; Harga</button>
-              <button class="dp-pill-btn" data-summary-action="harian" type="button">Laporan Harian</button>
+              <button class="dp-pill-btn lime" data-summary-action="expenses" type="button">Catat Pengeluaran</button>
+              <button class="dp-pill-btn" data-summary-action="per" type="button">Laporan Periode</button>
+              <button class="dp-pill-btn" data-summary-action="hpp" type="button">HPP Treatment</button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Mobile Bottom Navigation Bar -->
+      <!-- Mobile Bottom Navigation Bar (5 items so + is dead-center) -->
       <nav class="mobile-bottom-nav" aria-label="Navigasi Mobile">
         <button type="button" class="mb-item ${route === "dash" ? "active" : ""}" data-route="dash" aria-label="Beranda">
           ${icons.dash()}
@@ -212,11 +248,11 @@ export function renderShell(
         <button type="button" class="mb-center-order ${route === "baru" ? "active" : ""}" data-route="baru" aria-label="Order Baru">
           ${icons.plus()}
         </button>
+        <button type="button" class="mb-item ${route === "expenses" ? "active" : ""}" data-route="expenses" aria-label="Pengeluaran">
+          ${icons.expenses()}
+        </button>
         <button type="button" class="mb-item ${route === "lap" ? "active" : ""}" data-route="lap" aria-label="Laporan">
           ${icons.lap()}
-        </button>
-        <button type="button" class="mb-item ${route === "settings" ? "active" : ""}" data-route="settings" aria-label="Master">
-          ${icons.settings()}
         </button>
       </nav>
     </div>
