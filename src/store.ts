@@ -352,7 +352,7 @@ async function syncServicesWithSheetOnce(): Promise<void> {
 }
 
 const CLEAN_DUMMY_KEY = "csc-v2-clean-dummy-v1";
-const SEED_REAL_ORDERS_KEY = "csc-v2-seed-real-orders-v1";
+const WIPE_ORDERS_KEY = "csc-v2-wipe-orders-v2";
 
 function cleanDummyOrdersOnce(): void {
   try {
@@ -367,20 +367,11 @@ function cleanDummyOrdersOnce(): void {
   }
 }
 
-function seedSpreadsheetOrdersOnce(): void {
+function wipeOrdersOnce(): void {
   try {
-    if (localStorage.getItem(SEED_REAL_ORDERS_KEY) === "1") return;
-    localStorage.setItem(SEED_REAL_ORDERS_KEY, "1");
-
-    const curOrders = readLS<Order[]>(LS_KEYS.orders, []);
-    const existingIds = new Set(curOrders.map((o) => o.id));
-    const missingOrders = SPREADSHEET_ORDERS.filter((o) => !existingIds.has(o.id));
-    if (missingOrders.length) {
-      writeLS(LS_KEYS.orders, [...curOrders, ...missingOrders]);
-    }
-
-    const curPayroll = readLS<Record<string, PayrollStatus>>(LS_KEYS.payroll, {});
-    writeLS(LS_KEYS.payroll, { ...SPREADSHEET_PAYROLL, ...curPayroll });
+    if (localStorage.getItem(WIPE_ORDERS_KEY) === "1") return;
+    localStorage.setItem(WIPE_ORDERS_KEY, "1");
+    localStorage.removeItem(LS_KEYS.orders);
   } catch {
     // Ignore storage error
   }
@@ -392,7 +383,7 @@ export function startSubscriptions(onUpdate: () => void): void {
 
   if (!db) {
     cleanDummyOrdersOnce();
-    seedSpreadsheetOrdersOnce();
+    wipeOrdersOnce();
     state.orders = readLS<Order[]>(LS_KEYS.orders, []);
     let svcs = readLS<Service[]>(LS_KEYS.services, []);
     if (!svcs.length) {
