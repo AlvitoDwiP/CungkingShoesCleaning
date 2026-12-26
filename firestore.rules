@@ -211,7 +211,9 @@ service cloud.firestore {
       let ownerEmails = [
         'fajrin@example.com',
         'ayong@example.com',
-        'owner@example.id'
+        'owner@example.id',
+        'fajrin@owner.csc',
+        'ayong@owner.csc'
       ];
       return isAuthenticated() &&
              request.auth.token.email != null &&
