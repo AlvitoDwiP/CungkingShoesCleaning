@@ -87,7 +87,7 @@ export function renderWelcome(): string {
               <div class="ws-card ws-front">
                 <img class="ws-showcase-img" src="/icons/welcome-showcase.webp" alt="Cungking.Shoescleaning">
                 <div class="ws-front-foot" style="justify-content:flex-end">
-                  <span class="mono" style="font-size:12px;color:#111315;font-weight:700">Mulai ${
+                  <span class="mono" style="font-size:12px;color:var(--ink);font-weight:700">Mulai ${
                     topServices[0] && topServices[0].harga > 0
                       ? rp(topServices[0].harga)
                       : "Rp35.000"

@@ -275,6 +275,7 @@ function goBack(): void {
 
 function render(): void {
   const root = document.getElementById("app")!;
+  document.documentElement.dataset.site = isAdminRoute(route) ? "admin" : "client";
 
   if (route === "welcome") {
     root.innerHTML = renderWelcome();

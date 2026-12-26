@@ -41,6 +41,159 @@
   border-color: var(--lime);
 }
 
+/* Client Site Light Mode: Cream (#F2E8DA) + Brown (#3B2418) + Baby Blue (#8EC5FF) */
+:root[data-site="client"] {
+  --bg: #f2e8da;
+  --surface: #faf4ec;
+  --surface-alt: #e6d9c7;
+  --ink: #3b2418;
+  --ink-muted: #6e5546;
+  --lime: #8ec5ff;
+  --lime-ink: #2b6cb0;
+  --dark-card: #3b2418;
+  --border-subtle: rgba(59, 36, 24, 0.14);
+  --shadow-soft: 0 4px 20px rgba(59, 36, 24, 0.06);
+  --shadow-hover: 0 10px 26px rgba(59, 36, 24, 0.13);
+}
+
+/* Client Site Dark Mode: Egyptian Blue + Stone Blue + Scarlet Red */
+:root[data-site="client"][data-theme="dark"] {
+  --bg: #091e3a;
+  --surface: #15355e;
+  --surface-alt: #2b5482;
+  --ink: #f4f7fb;
+  --ink-muted: #9eb8d6;
+  --lime: #ea2b26;
+  --lime-ink: #ff6964;
+  --dark-card: #061428;
+  --coral-bg: #4b181e;
+  --coral-ink: #ff8680;
+  --border-subtle: rgba(158, 184, 214, 0.24);
+  --shadow-soft: 0 4px 22px rgba(3, 10, 22, 0.45);
+  --shadow-hover: 0 12px 30px rgba(3, 10, 22, 0.62);
+}
+
+/* Client Site editorial sharpness & contrast overrides */
+:root[data-site="client"] .w-btn-primary,
+:root[data-site="client"] .w-btn-lime,
+:root[data-site="client"] .w-btn-outline,
+:root[data-site="client"] .pill-btn,
+:root[data-site="client"] .btn {
+  border-radius: 6px !important;
+  letter-spacing: 0.04em;
+}
+
+:root[data-site="client"] .w-btn-lime,
+:root[data-site="client"] .pill-btn,
+:root[data-site="client"] .btn:not(.sec):not(.danger):not(.w-btn-primary),
+:root[data-site="client"] .pill-tab.active {
+  background: var(--lime) !important;
+  color: #3b2418 !important;
+  border-color: var(--lime) !important;
+}
+
+:root[data-site="client"][data-theme="dark"] .w-btn-lime,
+:root[data-site="client"][data-theme="dark"] .pill-btn,
+:root[data-site="client"][data-theme="dark"] .btn:not(.sec):not(.danger):not(.w-btn-primary),
+:root[data-site="client"][data-theme="dark"] .pill-tab.active {
+  background: var(--lime) !important;
+  color: #ffffff !important;
+  border-color: var(--lime) !important;
+}
+
+:root[data-site="client"] .w-btn-primary {
+  background: var(--dark-card) !important;
+  color: #faf4ec !important;
+  border: 1.5px solid var(--dark-card) !important;
+}
+
+:root[data-site="client"][data-theme="dark"] .w-btn-primary {
+  background: var(--lime) !important;
+  color: #ffffff !important;
+  border: 1.5px solid var(--lime) !important;
+}
+
+:root[data-site="client"][data-theme="dark"] .w-btn-outline {
+  color: #f4f7fb;
+  border: 1.5px solid var(--surface-alt);
+  background: rgba(21, 53, 94, 0.72);
+}
+
+:root[data-site="client"] .ws-front {
+  background: var(--surface) !important;
+  border: 1.5px solid var(--border-subtle) !important;
+  border-radius: 10px !important;
+  padding: 10px !important;
+}
+
+:root[data-site="client"] .ws-back-1,
+:root[data-site="client"] .ws-back-2 {
+  border-radius: 10px !important;
+}
+
+:root[data-site="client"] .ws-service-card {
+  background: var(--surface) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 10px !important;
+  padding: 12px 14px 16px !important;
+}
+
+:root[data-site="client"] .ws-svc-name {
+  margin: 4px 0 6px;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+:root[data-site="client"] .ws-svc-desc {
+  line-height: 1.5;
+}
+
+:root[data-site="client"] .ws-svc-visual {
+  background: var(--surface-alt) !important;
+  border-color: var(--border-subtle) !important;
+  border-radius: 6px !important;
+}
+
+:root[data-site="client"] .ws-svc-visual img {
+  padding: 0 !important;
+  object-fit: cover !important;
+}
+
+:root[data-site="client"] .ws-svc-price {
+  color: #3b2418 !important;
+  border-radius: 4px !important;
+}
+
+:root[data-site="client"][data-theme="dark"] .ws-svc-price {
+  color: #ffffff !important;
+}
+
+:root[data-site="client"] .welcome-fab-book {
+  color: #3b2418 !important;
+  border-radius: 6px !important;
+}
+
+:root[data-site="client"][data-theme="dark"] .welcome-fab-book {
+  color: #ffffff !important;
+}
+
+:root[data-site="client"] .welcome-topbar-clean {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+:root[data-site="client"][data-theme="dark"] .soft-chip {
+  background: var(--surface-alt);
+  color: var(--ink);
+}
+
+:root[data-site="client"][data-theme="dark"] input::placeholder,
+:root[data-site="client"][data-theme="dark"] textarea::placeholder {
+  color: var(--ink-muted);
+  opacity: 0.92;
+}
+
 /* Circular Curtain Theme Reveal (View Transitions API) */
 ::view-transition-old(root),
 ::view-transition-new(root) {
