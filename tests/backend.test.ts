@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as XLSX from "xlsx";
 
 // Mock localStorage before importing store
 const mem = new Map<string, string>();
@@ -221,4 +222,35 @@ test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel,
     met: "Tunai",
   });
   assert.match(o3.kode, /^CSC-\d{6}-006$/);
+
+  // 11. Import CSC Sheet format (.csv and .xlsx)
+  const cscCsv = [
+    "No,Nama/Jenis barang,Nama Pemilik,Treatment,Tanggal masuk,Tanggal selesai,Harga,Jenis pembayaran,Status,Catatan",
+    "1,NB 1906 B,Mas Rohman,Deep Clean,27 Oktober,31 Oktober,Rp30.000,qris,DONE,",
+    "2,Reebok Cream,Mas Andre,Deep Clean,,2 Nov,Rp30.000,,DONE,",
+    "3,Hoka running,Mas Dehan,Deep Clean,5 Desember,,Rp30.000,Qris,,",
+    "4,Tas e Bimo,Bimo,Bag deep clean,7 Desember,,Rp15.000,,ON PROGRESS,",
+  ].join("\n");
+  const cscCsvPreview = parseImportFile(cscCsv, "cleaning-nov.csv", new Set(), { year: 2026 });
+  assert.equal(cscCsvPreview.valid.length, 4);
+  assert.equal(cscCsvPreview.valid[0].status, "Diambil");
+  assert.equal(cscCsvPreview.valid[0].masuk, "2026-10-27");
+  assert.equal(cscCsvPreview.valid[0].payments[0]?.met, "QRIS");
+  assert.equal(cscCsvPreview.valid[1].masuk, "2026-10-27");
+  assert.equal(cscCsvPreview.valid[1].payments[0]?.met, "Tunai");
+  assert.equal(cscCsvPreview.valid[2].status, "Dicuci");
+  assert.equal(cscCsvPreview.valid[2].payments[0]?.met, "QRIS");
+  assert.equal(cscCsvPreview.valid[3].status, "Dicuci");
+  assert.equal(cscCsvPreview.valid[3].payments.length, 0);
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([
+    ["No", "Nama/Jenis barang", "Nama Pemilik", "Treatment", "Tanggal masuk", "Tanggal selesai", "Harga", "Jenis pembayaran", "Status", "Catatan"],
+    ["1", "NB 1906 B", "Mas Rohman", "Deep Clean", "27 Oktober", "31 Oktober", "Rp30.000", "qris", "DONE", ""],
+  ]);
+  XLSX.utils.book_append_sheet(wb, ws, "Cleaning");
+  const xlsxBuf = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  const xlsxPreview = parseImportFile(xlsxBuf, "cleaning.xlsx", new Set(), { year: 2026 });
+  assert.equal(xlsxPreview.valid.length, 1);
+  assert.equal(xlsxPreview.valid[0].harga, 30000);
 });

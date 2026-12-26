@@ -51,29 +51,44 @@ async function hashPassword(raw: string): Promise<string> {
 }
 
 async function ensureLocalAccounts(): Promise<LocalAccountRecord[]> {
+  let list: LocalAccountRecord[] = [];
   try {
     const raw = localStorage.getItem(LS_ACCOUNTS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as LocalAccountRecord[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) list = parsed;
     }
   } catch {
     // Ignore parse error
   }
-  const seed: LocalAccountRecord[] = [
-    {
-      email: DEFAULT_OWNER_EMAIL,
-      label: "Owner Utama",
-      passHash: await hashPassword(DEFAULT_OWNER_PASS),
-      created_at: new Date().toISOString(),
-    },
+
+  const defaults: Array<[email: string, pass: string, label: string]> = [
+    [DEFAULT_OWNER_EMAIL, DEFAULT_OWNER_PASS, "Owner Utama"],
+    ["fajrin@owner.csc", "cscFajrin#2026", "Owner Fajrin"],
+    ["ayong@owner.csc", "cscAyong#2026", "Owner Ayong"],
   ];
-  try {
-    localStorage.setItem(LS_ACCOUNTS_KEY, JSON.stringify(seed));
-  } catch {
-    // Ignore storage error
+
+  let changed = false;
+  for (const [email, pass, label] of defaults) {
+    if (!list.some((a) => a.email.toLowerCase() === email.toLowerCase())) {
+      list.push({
+        email,
+        label,
+        passHash: await hashPassword(pass),
+        created_at: new Date().toISOString(),
+      });
+      changed = true;
+    }
   }
-  return seed;
+
+  if (changed) {
+    try {
+      localStorage.setItem(LS_ACCOUNTS_KEY, JSON.stringify(list));
+    } catch {
+      // Ignore storage error
+    }
+  }
+  return list;
 }
 
 function saveLocalAccounts(list: LocalAccountRecord[]): void {

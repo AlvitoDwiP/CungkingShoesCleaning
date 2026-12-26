@@ -4,7 +4,7 @@ import { icons } from "../ui/icons";
 import { confirmModal } from "../ui/modal";
 import { toast } from "../ui/toast";
 import { esc, parseDec } from "../utils/format";
-import { parseImportFile, type ImportPreview } from "../utils/import-data";
+import { buildOrderSignature, parseImportFile, type ImportPreview } from "../utils/import-data";
 import { bindDropPoints, renderDropPoints } from "./drop-points";
 import { bindEmployees, renderEmployees } from "./employees";
 import { bindNotaEditor, renderNotaEditor, resetNotaDraft } from "./nota-editor";
@@ -125,9 +125,9 @@ function renderMasterHub(): string {
             <span class="circle-icon-sm">${icons.arrowUpRight()}</span>
           </div>
           <div>
-            <div class="lead-name" style="font-size:18px">Import Data v1</div>
+            <div class="lead-name" style="font-size:18px">Import Data Sheet</div>
             <div class="task-sub" style="margin-top:6px">
-              Impor riwayat order dari file JSON atau CSV prototipe v1 dengan preview otomatis.
+              Impor riwayat order dari file Excel (.xlsx), CSV Google Sheets, atau JSON dengan preview otomatis.
             </div>
           </div>
           <div class="task-foot">
@@ -212,29 +212,43 @@ function renderPayrollTab(): string {
 function renderImportTab(): string {
   return `
     <div class="card">
-      <p class="muted" style="margin-top:0">
-        Unggah file <code>.json</code> (ekspor <code>csc-orders</code>) atau file <code>.csv</code> dari aplikasi v1, atau muat 100 data dummy untuk testing.
-        Kode order yang sudah ada di database akan otomatis dilewati agar tidak duplikat.
+      <p class="muted" style="margin:0 0 12px;line-height:1.55">
+        Unggah file <b>Excel (.xlsx)</b> atau <b>CSV (.csv)</b> hasil unduhan dari Google Sheets untuk menambahkan data order secara massal. Data yang sudah ada otomatis dilewati agar tidak ganda.
       </p>
-      <div class="acts" style="margin:10px 0 12px;flex-wrap:wrap;gap:8px">
-        <button class="btn sm" id="btn-load-spreadsheet" type="button">Muat Data Asli Spreadsheet</button>
-        <button class="btn sec sm" id="btn-load-dummy" type="button">Muat 100 Data Dummy</button>
+
+      <div class="extra-item-box" style="margin:0 0 14px;padding:10px 12px;font-size:12.5px;line-height:1.5">
+        <div style="font-weight:700;margin-bottom:4px">Urutan Kolom Spreadsheet</div>
+        <div class="muted">No · Nama/Jenis barang · Nama Pemilik · Treatment · Tanggal masuk · Tanggal selesai · Harga · Jenis pembayaran · Status · Catatan</div>
+        <div class="muted" style="margin-top:4px;font-size:12px">Mendukung juga file cadangan <code>.json</code>.</div>
       </div>
-      <input id="imp-file" type="file" accept=".json,.csv">
-      <div id="imp-preview" style="margin-top:14px">
+
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+        <label for="imp-year" style="margin:0;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--muted)">
+          Tahun Data
+          <input id="imp-year" class="mono" type="number" min="2020" max="2035" value="2026" style="width:84px;padding:7px 10px">
+        </label>
+        <input id="imp-file" type="file" accept=".xlsx,.xls,.csv,.tsv,.json" style="flex:1;min-width:220px">
+      </div>
+
+      <div id="imp-preview" style="margin-top:12px">
         ${pendingImport
       ? `<div class="extra-item-box">
-                <strong>Preview Import:</strong><br>
+                <strong>Ringkasan File:</strong><br>
                 Siap diimpor: <b class="mono">${pendingImport.valid.length}</b> order ·
-                Duplikat dilewati: <b class="mono">${pendingImport.duplicates}</b> ·
-                Baris tidak valid: <b class="mono">${pendingImport.skipped}</b>
+                Sudah ada (dilewati): <b class="mono">${pendingImport.duplicates}</b> ·
+                Baris dilewati: <b class="mono">${pendingImport.skipped}</b>
                 ${pendingImport.valid.length > 0
-        ? `<div class="acts" style="margin-top:10px"><button class="btn sm" id="btn-run-import" type="button">Jalankan Import</button></div>`
+        ? `<div class="acts" style="margin-top:10px"><button class="btn sm" id="btn-run-import" type="button">Impor ${pendingImport.valid.length} Order</button></div>`
         : ""
       }
               </div>`
       : ""
     }
+      </div>
+
+      <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <span class="muted" style="font-size:12px">Sinkronkan ulang data awal spreadsheet CSC (order, pengeluaran, cicilan, investasi &amp; HPP).</span>
+        <button class="btn sec sm" id="btn-load-spreadsheet" type="button">Muat Data Asli Spreadsheet</button>
       </div>
     </div>
   `;
@@ -251,7 +265,7 @@ export function renderSettings(): string {
     employees: "Karyawan & Custom Gaji",
     drops: "Titik Drop Sepatu",
     nota: "Edit Tampilan Nota",
-    import: "Import Data v1",
+    import: "Import Data Sheet",
   };
 
   const wrapClass =
@@ -390,7 +404,7 @@ export function bindSettings(rerender: () => void): void {
       try {
         const res = await importSpreadsheetRealData();
         toast(
-          `Data asli dimuat: ${res.expenses} pengeluaran, ${res.installments} cicilan, ${res.investments} investasi/wishlist, ${res.servicesUpdated} HPP layanan`
+          `Data asli dimuat: ${res.orders} order, ${res.payroll} tutup buku, ${res.expenses} pengeluaran, ${res.installments} cicilan, ${res.investments} investasi/wishlist, ${res.servicesUpdated} HPP layanan`
         );
         rerender();
       } catch {
@@ -402,34 +416,25 @@ export function bindSettings(rerender: () => void): void {
     };
   }
 
-  const loadDummyBtn = document.getElementById("btn-load-dummy") as HTMLButtonElement | null;
-  if (loadDummyBtn) {
-    loadDummyBtn.onclick = async () => {
-      loadDummyBtn.disabled = true;
-      loadDummyBtn.textContent = "Memuat...";
-      try {
-        const res = await fetch("/dummy-100-orders.json");
-        const text = await res.text();
-        const existingCodes = new Set(state.orders.map((o) => o.kode));
-        pendingImport = parseImportFile(text, "dummy-100-orders.json", existingCodes);
-        rerender();
-      } catch {
-        toast("Gagal memuat data dummy");
-        loadDummyBtn.disabled = false;
-        loadDummyBtn.textContent = "Muat 100 Data Dummy";
-      }
-    };
-  }
-
   const fileInput = document.getElementById("imp-file") as HTMLInputElement | null;
   if (fileInput) {
     fileInput.onchange = async () => {
       const f = fileInput.files?.[0];
       if (!f) return;
       try {
-        const text = await f.text();
+        const yearInput = document.getElementById("imp-year") as HTMLInputElement | null;
+        const year = Math.max(2020, Math.min(2035, Number(yearInput?.value) || 2026));
         const existingCodes = new Set(state.orders.map((o) => o.kode));
-        pendingImport = parseImportFile(text, f.name, existingCodes);
+        const existingSignatures = new Set(state.orders.map((o) => buildOrderSignature(o)));
+        const lower = f.name.toLowerCase();
+        const content =
+          lower.endsWith(".xlsx") || lower.endsWith(".xls")
+            ? await f.arrayBuffer()
+            : await f.text();
+        pendingImport = parseImportFile(content, f.name, existingCodes, {
+          year,
+          existingSignatures,
+        });
         rerender();
       } catch {
         toast("Format file tidak valid");

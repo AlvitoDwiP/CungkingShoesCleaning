@@ -36,6 +36,8 @@ import {
   SPREADSHEET_EXPENSES,
   SPREADSHEET_INSTALLMENTS,
   SPREADSHEET_INVESTMENTS,
+  SPREADSHEET_ORDERS,
+  SPREADSHEET_PAYROLL,
   SPREADSHEET_SERVICE_HPP,
 } from "./utils/spreadsheet-seed";
 
@@ -349,34 +351,49 @@ async function syncServicesWithSheetOnce(): Promise<void> {
   }
 }
 
+const CLEAN_DUMMY_KEY = "csc-v2-clean-dummy-v1";
+const SEED_REAL_ORDERS_KEY = "csc-v2-seed-real-orders-v1";
+
+function cleanDummyOrdersOnce(): void {
+  try {
+    if (localStorage.getItem(CLEAN_DUMMY_KEY) === "1") return;
+    localStorage.setItem(CLEAN_DUMMY_KEY, "1");
+    localStorage.removeItem(LS_KEYS.orders);
+    localStorage.removeItem(LS_KEYS.bookings);
+    localStorage.removeItem(LS_KEYS.tracking);
+    localStorage.removeItem(LS_KEYS.payroll);
+  } catch {
+    // Ignore storage error
+  }
+}
+
+function seedSpreadsheetOrdersOnce(): void {
+  try {
+    if (localStorage.getItem(SEED_REAL_ORDERS_KEY) === "1") return;
+    localStorage.setItem(SEED_REAL_ORDERS_KEY, "1");
+
+    const curOrders = readLS<Order[]>(LS_KEYS.orders, []);
+    const existingIds = new Set(curOrders.map((o) => o.id));
+    const missingOrders = SPREADSHEET_ORDERS.filter((o) => !existingIds.has(o.id));
+    if (missingOrders.length) {
+      writeLS(LS_KEYS.orders, [...curOrders, ...missingOrders]);
+    }
+
+    const curPayroll = readLS<Record<string, PayrollStatus>>(LS_KEYS.payroll, {});
+    writeLS(LS_KEYS.payroll, { ...SPREADSHEET_PAYROLL, ...curPayroll });
+  } catch {
+    // Ignore storage error
+  }
+}
+
 export function startSubscriptions(onUpdate: () => void): void {
   stopSubscriptions();
   localListener = onUpdate;
 
   if (!db) {
-    const rawOrders = (() => {
-      try {
-        return localStorage.getItem(LS_KEYS.orders);
-      } catch {
-        return null;
-      }
-    })();
-
-    if (rawOrders === null && typeof fetch === "function") {
-      state.orders = [];
-      fetch("/dummy-100-orders.json")
-        .then((r) => (r.ok ? r.json() : []))
-        .then((list: Order[]) => {
-          if (Array.isArray(list) && list.length > 0 && state.orders.length === 0) {
-            state.orders = list;
-            writeLS(LS_KEYS.orders, list);
-            notifyLocal();
-          }
-        })
-        .catch(() => { });
-    } else {
-      state.orders = readLS<Order[]>(LS_KEYS.orders, []);
-    }
+    cleanDummyOrdersOnce();
+    seedSpreadsheetOrdersOnce();
+    state.orders = readLS<Order[]>(LS_KEYS.orders, []);
     let svcs = readLS<Service[]>(LS_KEYS.services, []);
     if (!svcs.length) {
       svcs = SEED_SERVICES.map(([nama, harga, estimasi_hari], idx) => {
@@ -912,15 +929,22 @@ export async function deleteInvestment(id: string): Promise<void> {
 }
 
 export async function importSpreadsheetRealData(): Promise<{
+  orders: number;
+  payroll: number;
   expenses: number;
   installments: number;
   investments: number;
   servicesUpdated: number;
 }> {
+  const ordIds = new Set(state.orders.map((o) => o.id));
   const expIds = new Set(state.expenses.map((e) => e.id));
   const cicIds = new Set(state.installments.map((c) => c.id));
   const invIds = new Set(state.investments.map((i) => i.id));
 
+  const newOrders = SPREADSHEET_ORDERS.filter((o) => !ordIds.has(o.id));
+  const newPayrollEntries = Object.entries(SPREADSHEET_PAYROLL).filter(
+    ([key]) => !state.payroll[key]
+  );
   const newExps = SPREADSHEET_EXPENSES.filter((e) => !expIds.has(e.id));
   const newCics = SPREADSHEET_INSTALLMENTS.filter((c) => !cicIds.has(c.id));
   const newInvs = SPREADSHEET_INVESTMENTS.filter((i) => !invIds.has(i.id));
@@ -932,6 +956,22 @@ export async function importSpreadsheetRealData(): Promise<{
     return needHpp || needPrice;
   });
 
+  if (newOrders.length) {
+    await importOrdersBatch(newOrders);
+  }
+  if (newPayrollEntries.length) {
+    if (!db) {
+      const merged = { ...state.payroll };
+      for (const [key, val] of newPayrollEntries) merged[key] = val;
+      state.payroll = merged;
+      writeLS(LS_KEYS.payroll, merged);
+      notifyLocal();
+    } else {
+      for (const [key, val] of newPayrollEntries) {
+        await setDoc(doc(db, "payroll", `p_${key}`), val);
+      }
+    }
+  }
   for (const e of newExps) await saveExpense(e);
   for (const c of newCics) await saveInstallment(c);
   for (const i of newInvs) await saveInvestment(i);
@@ -950,6 +990,8 @@ export async function importSpreadsheetRealData(): Promise<{
   }
 
   return {
+    orders: newOrders.length,
+    payroll: newPayrollEntries.length,
     expenses: newExps.length,
     installments: newCics.length,
     investments: newInvs.length,

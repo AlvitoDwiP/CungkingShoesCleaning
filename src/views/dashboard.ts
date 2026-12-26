@@ -31,6 +31,7 @@ import { setReportTab } from "./reports";
 let dashFilter = "Masuk";
 let trendRange: TrendRange = "7d";
 let mobileChartTab: "trend" | "pie" = "trend";
+let dashPeriodIdx = 0;
 
 export function renderDashboard(): string {
   const today = ymd(new Date());
@@ -53,7 +54,9 @@ export function renderDashboard(): string {
     .filter((p) => ymd(new Date(p.tgl)) === today)
     .reduce((a, p) => a + p.jml, 0);
 
-  const p0 = buildPeriods(active, state.settings.per_sd, state.settings.per_ed)[0];
+  const periods = buildPeriods(active, state.settings.per_sd, state.settings.per_ed);
+  const safePeriodIdx = Math.min(Math.max(0, dashPeriodIdx), Math.max(0, periods.length - 1));
+  const p0 = periods[safePeriodIdx];
   const D = p0
     ? calcPeriodReport(
         state.orders,
@@ -371,7 +374,18 @@ export function renderDashboard(): string {
         <div class="section-bar sec-finance" style="margin-top:14px">
           <div class="section-title-group">
             <h2>Ringkasan Keuangan</h2>
-            <span class="count-underline">${p0 ? `1 Bulan · ${dmy(p0.a)} – ${dmy(p0.b)}` : "Periode 1 Bulan"}</span>
+            ${
+              periods.length > 1
+                ? `<select id="dash-period-select" aria-label="Pilih periode ringkasan keuangan" style="width:auto;min-width:0;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--border);background:var(--surface);color:var(--ink)">
+                    ${periods
+                      .map(
+                        (p, idx) =>
+                          `<option value="${idx}"${idx === safePeriodIdx ? " selected" : ""}>${idx === 0 ? "Berjalan: " : ""}${dmy(p.a)} – ${dmy(p.b)}</option>`
+                      )
+                      .join("")}
+                  </select>`
+                : `<span class="count-underline">${p0 ? `1 Bulan · ${dmy(p0.a)} – ${dmy(p0.b)}` : "Periode 1 Bulan"}</span>`
+            }
           </div>
           <div class="pill-tabs">
             <button class="pill-tab active" data-route="lap" type="button">Buka Laporan</button>
@@ -899,6 +913,14 @@ export function bindDashboard(
       rerender();
     };
   });
+
+  const dashPeriodSelect = document.getElementById("dash-period-select") as HTMLSelectElement | null;
+  if (dashPeriodSelect) {
+    dashPeriodSelect.onchange = () => {
+      dashPeriodIdx = Number(dashPeriodSelect.value) || 0;
+      rerender();
+    };
+  }
 
   bindCharts((nextRange) => {
     trendRange = nextRange;
