@@ -392,7 +392,7 @@ function render(): void {
     route,
     sidebarExpanded,
     mobileOpen,
-    currentUser?.email || `${localAdminEmail} (Lokal)`,
+    activeEmail,
     viewHtml
   );
 
