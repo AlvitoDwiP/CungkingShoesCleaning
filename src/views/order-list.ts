@@ -13,8 +13,8 @@ import { icons } from "../ui/icons";
 import { closeModal, confirmModal, openModal } from "../ui/modal";
 import { showStageTransition } from "../ui/stage-loader";
 import { toast } from "../ui/toast";
-import { ORDER_FLOW, orderDibayar, orderItems, orderSisa, orderUrgency } from "../utils/calc";
-import { esc, fmtRupiahInput, parseNum, rp, tglShort } from "../utils/format";
+import { buildPeriods, ORDER_FLOW, orderDibayar, orderItems, orderSisa, orderUrgency } from "../utils/calc";
+import { dmy, esc, fmtRupiahInput, parseNum, rp, tglShort, ymd } from "../utils/format";
 import { generateNotaPNG } from "../utils/nota-png";
 import { triggerDownload } from "../utils/report-pdf";
 import {
@@ -26,6 +26,7 @@ import {
 
 let currentFilter = "Aktif";
 let dropFilter = "all";
+let periodFilter = "0";
 let searchQuery = "";
 let currentPage = 1;
 let pageSize = 10;
@@ -33,6 +34,7 @@ let pageSize = 10;
 export function resetListFilter(): void {
   currentFilter = "Aktif";
   dropFilter = "all";
+  periodFilter = "0";
   searchQuery = "";
   currentPage = 1;
 }
@@ -40,6 +42,7 @@ export function resetListFilter(): void {
 export function focusOrderInList(kode: string): void {
   currentFilter = "Aktif";
   dropFilter = "all";
+  periodFilter = "all";
   searchQuery = kode.trim();
   currentPage = 1;
 }
@@ -47,6 +50,7 @@ export function focusOrderInList(kode: string): void {
 export function openPriorityOrderList(): void {
   currentFilter = "Telat";
   dropFilter = "all";
+  periodFilter = "all";
   searchQuery = "";
   currentPage = 1;
 }
@@ -54,6 +58,7 @@ export function openPriorityOrderList(): void {
 export function openOrderListWithFilter(filter: string): void {
   currentFilter = filter || "Aktif";
   dropFilter = "all";
+  periodFilter = "0";
   searchQuery = "";
   currentPage = 1;
 }
@@ -162,7 +167,27 @@ export function renderOrderCard(o: Order): string {
 }
 
 export function renderOrderList(): string {
+  const periods = buildPeriods(
+    state.orders.filter((o) => o.status !== "Dibatalkan"),
+    state.settings.per_sd,
+    state.settings.per_ed
+  );
+  const safePeriodIdx =
+    periodFilter === "all"
+      ? -1
+      : Math.min(Math.max(0, Number(periodFilter) || 0), Math.max(0, periods.length - 1));
+  const selectedPeriod = safePeriodIdx >= 0 ? periods[safePeriodIdx] : null;
+
   let list = state.orders.slice();
+
+  if (selectedPeriod) {
+    const startYmd = ymd(selectedPeriod.a);
+    const endYmd = ymd(selectedPeriod.b);
+    list = list.filter((o) => {
+      const d = ymd(new Date(o.masuk));
+      return d >= startYmd && d <= endYmd;
+    });
+  }
 
   if (currentFilter === "Telat") {
     list = list
@@ -280,6 +305,23 @@ export function renderOrderList(): string {
           <select id="flt" aria-label="Filter status order">
             ${filterOpts
               .map((s) => `<option ${s === currentFilter ? "selected" : ""}>${s}</option>`)
+              .join("")}
+          </select>
+          <select id="f-period-flt" aria-label="Filter periode order">
+            ${
+              periods.length > 0
+                ? `<option value="0" ${periodFilter === "0" ? "selected" : ""}>Berjalan: ${dmy(periods[0].a)} – ${dmy(periods[0].b)}</option>`
+                : ""
+            }
+            <option value="all" ${periodFilter === "all" ? "selected" : ""}>Semua Periode</option>
+            ${periods
+              .slice(1)
+              .map(
+                (p, idx) =>
+                  `<option value="${idx + 1}" ${
+                    periodFilter === String(idx + 1) ? "selected" : ""
+                  }>${dmy(p.a)} – ${dmy(p.b)}</option>`
+              )
               .join("")}
           </select>
           <select id="f-drop-flt" aria-label="Filter titik drop atau alamat">
@@ -901,6 +943,15 @@ export function bindOrderList(rerender: () => void): void {
   if (flt) {
     flt.onchange = () => {
       currentFilter = flt.value;
+      currentPage = 1;
+      rerender();
+    };
+  }
+
+  const pflt = document.getElementById("f-period-flt") as HTMLSelectElement | null;
+  if (pflt) {
+    pflt.onchange = () => {
+      periodFilter = pflt.value;
       currentPage = 1;
       rerender();
     };
