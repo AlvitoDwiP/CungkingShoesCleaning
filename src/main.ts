@@ -39,6 +39,11 @@ import {
   setMasterTab,
 } from "./views/settings";
 import { bindBooking, renderBooking, setBookingPreset } from "./views/booking";
+import {
+  bindMaintenance,
+  isMaintenanceActive,
+  renderMaintenance,
+} from "./views/maintenance";
 import { bindNotFound, renderNotFound } from "./views/not-found";
 import { bindPantau, renderPantau, setPantauKode } from "./views/pantau";
 import { bindWelcome, renderWelcome } from "./views/welcome";
@@ -277,6 +282,13 @@ let lastNavIdx = -1;
 
 function render(): void {
   const root = document.getElementById("app")!;
+  if (isMaintenanceActive()) {
+    document.documentElement.dataset.site = "client";
+    destroyWelcomeAnimations();
+    root.innerHTML = renderMaintenance();
+    bindMaintenance(toggleTheme);
+    return;
+  }
   document.documentElement.dataset.site = isAdminRoute(route) ? "admin" : "client";
 
   if (route === "welcome") {
