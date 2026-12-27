@@ -1,5 +1,6 @@
 import { getPublicCatalog, submitCustomerBooking } from "../store";
 import type { BookingPayChoice, CustomerBooking } from "../types";
+import { bindDatePicker, renderDatePicker } from "../ui/date-picker";
 import { icons } from "../ui/icons";
 import { showSendingBookingTransition } from "../ui/stage-loader";
 import { toast } from "../ui/toast";
@@ -188,6 +189,19 @@ export function renderBooking(): string {
                       .map((d) => `<option value="${esc(d.nama)}">${esc(d.nama)}</option>`)
                       .join("")}
                   </select>
+                </div>
+
+                <div style="margin-top:10px">
+                  <label for="w-planned-date-btn" id="w-planned-date-lbl">Tanggal Rencana Penjemputan *</label>
+                  ${renderDatePicker({
+                    id: "w-planned-date",
+                    value: ymd(new Date()),
+                    minDate: ymd(new Date()),
+                    placeholder: "Pilih tanggal rencana...",
+                  })}
+                  <div class="muted" style="font-size:11.5px;margin-top:4px">
+                    Admin dapat menyesuaikan tanggal apabila jadwal penuh, dan akan diinformasikan lewat WhatsApp konfirmasi.
+                  </div>
                 </div>
 
                 <div class="shoe-card" style="margin-top:14px">
@@ -466,7 +480,10 @@ export function bindBooking(
     }
     const dlEl = document.getElementById("w-dl-lbl");
     const days = orderEstimasiHari(chosen, svcLike);
-    currentDeadline = calcDeadlineFromStart(ymd(new Date()), days);
+    const startYmd =
+      (document.getElementById("w-planned-date") as HTMLInputElement | null)?.value ||
+      ymd(new Date());
+    currentDeadline = calcDeadlineFromStart(startYmd, days);
     if (dlEl) {
       dlEl.textContent = `${tglShort(currentDeadline)} (${days} hari)`;
     }
@@ -549,12 +566,35 @@ export function bindBooking(
     } satisfies BookingDraft);
   };
 
+  const plannedLblEl = document.getElementById("w-planned-date-lbl");
+  const todayStr = ymd(new Date());
+  const tomDate = new Date();
+  tomDate.setDate(tomDate.getDate() + 1);
+  const tomorrowStr = ymd(tomDate);
+  bindDatePicker(
+    {
+      id: "w-planned-date",
+      minDate: todayStr,
+      placeholder: "Pilih tanggal rencana...",
+      presets: [
+        { label: "Hari Ini", value: todayStr },
+        { label: "Besok", value: tomorrowStr },
+      ],
+    },
+    () => updateSummary()
+  );
+
   const setLocMode = (drop: boolean) => {
     isDropMode = drop;
     if (mAlamat) mAlamat.classList.toggle("active", !drop);
     if (mDrop) mDrop.classList.toggle("active", drop);
     if (alamatEl) alamatEl.style.display = drop ? "none" : "";
     if (dropEl) dropEl.style.display = drop ? "" : "none";
+    if (plannedLblEl) {
+      plannedLblEl.textContent = drop
+        ? "Tanggal Rencana Drop *"
+        : "Tanggal Rencana Penjemputan *";
+    }
   };
   if (mAlamat) mAlamat.onclick = () => { setLocMode(false); persistBookingDraft(); };
   if (mDrop) mDrop.onclick = () => { setLocMode(true); persistBookingDraft(); };
@@ -725,6 +765,10 @@ export function bindBooking(
       dpAmount = total;
     }
 
+    const plannedDate =
+      (document.getElementById("w-planned-date") as HTMLInputElement | null)?.value ||
+      todayStr;
+
     return {
       nama,
       wa,
@@ -732,6 +776,7 @@ export function bindBooking(
       ...(isDropMode ? { drop_point: selectedDrop } : {}),
       items,
       deadline: currentDeadline,
+      planned_date: plannedDate,
       cat: catatan,
       pay_choice: payChoice,
       dp_amount: dpAmount,

@@ -56,6 +56,8 @@ export interface Order {
   masuk: string;
   keluar: string | null;
   deadline?: string;
+  planned_date?: string;
+  planned_date_original?: string;
   cancelled_at?: string | null;
   nota_downloaded?: boolean;
   payments: Payment[];
@@ -188,6 +190,7 @@ export interface CustomerBooking {
   items: OrderItem[];
   harga: number;
   deadline: string;
+  planned_date?: string;
   cat: string;
   pay_choice: BookingPayChoice;
   dp_amount: number;

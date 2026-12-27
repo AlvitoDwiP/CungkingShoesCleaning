@@ -22,6 +22,7 @@ const mem = new Map<string, string>();
 import {
   addOrderPayment,
   advanceOrderStatus,
+  approveBooking,
   cancelOrder,
   createOrder,
   DEFAULT_SETTINGS,
@@ -35,6 +36,7 @@ import {
   saveSettings,
   startSubscriptions,
   state,
+  submitCustomerBooking,
   togglePayrollDone,
 } from "../src/store.ts";
 import {
@@ -43,6 +45,7 @@ import {
   orderSisa,
 } from "../src/utils/calc.ts";
 import { parseImportFile } from "../src/utils/import-data.ts";
+import { buildOrderWaText } from "../src/utils/wa-templates.ts";
 
 test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel, CRUD & import", async () => {
   mem.clear();
@@ -258,4 +261,45 @@ test("Local store lifecycle: seed, order, payment, block unpaid Diambil, cancel,
   const xlsxPreview = parseImportFile(xlsxBuf, "cleaning.xlsx", new Set(), { year: 2026 });
   assert.equal(xlsxPreview.valid.length, 1);
   assert.equal(xlsxPreview.valid[0].harga, 30000);
+
+  // 12. Backdated order creation & booking planned_date override + WA confirm template
+  const backOrder = await createOrder({
+    nama: "Arsip Nov",
+    wa: "-",
+    alamat: "-",
+    items: [{ sepatu: "Vans Old Skool", layanan: "Deep Clean", harga: 30000 }],
+    cat: "",
+    dp: 30000,
+    met: "QRIS",
+    masukDate: "2026-11-05",
+    keluarDate: "2026-11-08",
+  });
+  assert.match(backOrder.kode, /^CSC-261105-/);
+  assert.equal(backOrder.status, "Diambil");
+  assert.ok(backOrder.keluar?.startsWith("2026-11-08"));
+  assert.ok(backOrder.payments[0]?.tgl.startsWith("2026-11-08"));
+
+  const bkPlanned = await submitCustomerBooking({
+    nama: "Nadia",
+    wa: "081234567890",
+    alamat: "Jl. Mawar No. 9",
+    items: [{ sepatu: "Adidas Samba", layanan: "Deep Clean", harga: 30000 }],
+    deadline: "2026-12-31",
+    planned_date: "2026-12-28",
+    cat: "",
+    pay_choice: "later",
+    dp_amount: 0,
+  });
+  const approvedPlanned = await approveBooking(bkPlanned.id, undefined, "2026-12-29");
+  assert.equal(approvedPlanned.planned_date, "2026-12-29");
+  assert.equal(approvedPlanned.planned_date_original, "2026-12-28");
+  const waConfirm = buildOrderWaText(
+    approvedPlanned,
+    state.settings,
+    state.services,
+    state.dropPoints,
+    "confirm"
+  );
+  assert.match(waConfirm, /Jadwal Penjemputan/);
+  assert.match(waConfirm, /disesuaikan admin/);
 });

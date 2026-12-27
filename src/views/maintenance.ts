@@ -6,7 +6,7 @@ import { esc } from "../utils/format";
  * Set to `true` (or set `VITE_MAINTENANCE_MODE=true` in Vercel / .env)
  * to put both Client Site and Admin Site into Under Maintenance mode.
  */
-export const MAINTENANCE_MODE = true;
+export const MAINTENANCE_MODE = false;
 
 export function isMaintenanceActive(): boolean {
   const envVal = (import.meta.env as Record<string, string | undefined> | undefined)
@@ -22,8 +22,8 @@ export function renderMaintenance(): string {
   const waClean = wa.replace(/\D/g, "");
   const waUrl = waClean
     ? `https://wa.me/${waClean.startsWith("0") ? `62${waClean.slice(1)}` : waClean}?text=${encodeURIComponent(
-        "Halo admin Cungking Shoes Cleaning, saya ingin menanyakan layanan cuci sepatu."
-      )}`
+      "Halo admin Cungking Shoes Cleaning, saya ingin menanyakan layanan cuci sepatu."
+    )}`
     : "";
 
   return `
@@ -90,11 +90,10 @@ export function renderMaintenance(): string {
 
           <div class="acts" style="flex-direction:column;gap:8px;margin-top:16px">
             <button class="btn full" id="maint-reload" type="button">Muat Ulang Halaman</button>
-            ${
-              waUrl
-                ? `<a class="btn sec full" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;justify-content:center">Hubungi Admin via WhatsApp</a>`
-                : ""
-            }
+            ${waUrl
+      ? `<a class="btn sec full" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;justify-content:center">Hubungi Admin via WhatsApp</a>`
+      : ""
+    }
           </div>
         </div>
       </main>

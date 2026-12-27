@@ -634,14 +634,27 @@ export async function createOrder(input: {
   dp: number;
   met: Payment["met"];
   pemegang?: string;
+  masukDate?: string;
+  keluarDate?: string | null;
 }): Promise<Order> {
   const now = new Date();
-  const dateStr = ymd(now);
+  const todayStr = ymd(now);
+  const dateStr =
+    input.masukDate && /^\d{4}-\d{2}-\d{2}$/.test(input.masukDate)
+      ? input.masukDate
+      : todayStr;
   const yymmdd = dateStr.slice(2).replace(/-/g, "");
   const prefix = `CSC-${yymmdd}-`;
   const id = `o${now.getTime()}`;
   const harga = input.items.reduce((a, x) => a + x.harga, 0);
-  const masukIso = now.toISOString();
+  const masukIso =
+    dateStr === todayStr ? now.toISOString() : `${dateStr}T09:00:00.000Z`;
+  const hasKeluar = Boolean(
+    input.keluarDate && /^\d{4}-\d{2}-\d{2}$/.test(input.keluarDate)
+  );
+  const keluarIso = hasKeluar ? `${input.keluarDate}T17:00:00.000Z` : null;
+  const status: Order["status"] = hasKeluar ? "Diambil" : "Dicuci";
+  const payTgl = keluarIso || masukIso;
   const baseFields = {
     id,
     nama: input.nama.slice(0, 120),
@@ -653,9 +666,9 @@ export async function createOrder(input: {
     layanan: input.items.map((x) => x.layanan).join(", ").slice(0, 200),
     harga,
     cat: input.cat.slice(0, 500),
-    status: "Dicuci" as const,
+    status,
     masuk: masukIso,
-    keluar: null,
+    keluar: keluarIso,
     deadline: orderDeadline(
       {
         id,
@@ -668,9 +681,9 @@ export async function createOrder(input: {
         layanan: "",
         harga,
         cat: "",
-        status: "Dicuci",
+        status,
         masuk: masukIso,
-        keluar: null,
+        keluar: keluarIso,
         payments: [],
       },
       state.services
@@ -680,7 +693,7 @@ export async function createOrder(input: {
       input.dp > 0
         ? [
           {
-            tgl: now.toISOString(),
+            tgl: payTgl,
             jml: input.dp,
             met: input.met,
             ...(input.pemegang ? { pemegang: input.pemegang } : {}),
@@ -1231,6 +1244,7 @@ export async function submitCustomerBooking(input: {
   drop_point?: string;
   items: OrderItem[];
   deadline: string;
+  planned_date?: string;
   cat: string;
   pay_choice: BookingPayChoice;
   dp_amount: number;
@@ -1243,6 +1257,10 @@ export async function submitCustomerBooking(input: {
   const kode = `CSC-${yymmdd}-${suffix}`;
   const id = `bk_${now.getTime()}`;
   const harga = input.items.reduce((a, x) => a + x.harga, 0);
+  const plannedDate =
+    input.planned_date && /^\d{4}-\d{2}-\d{2}$/.test(input.planned_date)
+      ? input.planned_date
+      : ymd(now);
 
   const booking: CustomerBooking = {
     id,
@@ -1254,6 +1272,7 @@ export async function submitCustomerBooking(input: {
     items: input.items,
     harga,
     deadline: input.deadline,
+    planned_date: plannedDate,
     cat: input.cat.slice(0, 500),
     pay_choice: input.pay_choice,
     dp_amount: Math.max(0, Math.min(harga || input.dp_amount, input.dp_amount)),
@@ -1301,16 +1320,25 @@ export async function submitCustomerBooking(input: {
 
 export async function approveBooking(
   bookingId: string,
-  overrideItems?: OrderItem[]
+  overrideItems?: OrderItem[],
+  overridePlannedDate?: string
 ): Promise<Order> {
   const bk = state.bookings.find((x) => x.id === bookingId);
   if (!bk) throw new Error("Pesanan customer tidak ditemukan");
 
   const finalItems = overrideItems && overrideItems.length ? overrideItems : bk.items;
   const finalHarga = finalItems.reduce((a, x) => a + x.harga, 0);
-  const nowIso = new Date().toISOString();
+  const todayStr = ymd(new Date());
+  const finalPlannedDate =
+    overridePlannedDate && /^\d{4}-\d{2}-\d{2}$/.test(overridePlannedDate)
+      ? overridePlannedDate
+      : bk.planned_date || todayStr;
+  const masukIso =
+    finalPlannedDate === todayStr
+      ? new Date().toISOString()
+      : `${finalPlannedDate}T09:00:00.000Z`;
   const estDays = orderEstimasiHari(finalItems, state.services);
-  const confirmedDeadline = calcDeadlineFromStart(nowIso, estDays);
+  const confirmedDeadline = calcDeadlineFromStart(masukIso, estDays);
   const order: Order = sanitizeOrder({
     id: `o${Date.now()}`,
     kode: bk.kode,
@@ -1324,13 +1352,17 @@ export async function approveBooking(
     harga: finalHarga,
     cat: bk.cat,
     status: "Dicuci",
-    masuk: nowIso,
+    masuk: masukIso,
     keluar: null,
     deadline: confirmedDeadline,
+    planned_date: finalPlannedDate,
+    ...(bk.planned_date && bk.planned_date !== finalPlannedDate
+      ? { planned_date_original: bk.planned_date }
+      : {}),
     nota_downloaded: false,
     payments:
       bk.dp_amount > 0
-        ? [{ tgl: nowIso, jml: bk.dp_amount, met: "Transfer" }]
+        ? [{ tgl: masukIso, jml: bk.dp_amount, met: "Transfer" }]
         : [],
   });
 

@@ -17,6 +17,7 @@ service cloud.firestore {
     //   - id, kode, wa, alamat, sepatu, layanan, cat, masuk: string (optional, bounded)
     //   - drop_point: string (optional, <= 100 chars)
     //   - deadline: string (optional, <= 20 chars)
+    //   - planned_date, planned_date_original: string (optional, <= 20 chars)
     //   - keluar, cancelled_at, updated_at, customer_token: string | timestamp | null (optional, bounded)
     //   - nota_downloaded: bool (optional)
     //   Note: When status == 'Diambil', harga and payments must exist. Exact sum(payments) >= harga
@@ -137,6 +138,7 @@ service cloud.firestore {
     //   - foto_sepatu: string (optional, <= 400000 chars)
     //   - reject_reason: string (optional, <= 500 chars, owner update only)
     //   - order_id: string (optional, <= 100 chars)
+    //   - planned_date: string (optional, <= 20 chars)
     //
     // Collection: public_tracking
     // Document ID: {kode}
@@ -256,7 +258,8 @@ service cloud.firestore {
     function isValidOrder(data) {
       let allowedFields = [
         'id', 'kode', 'nama', 'wa', 'alamat', 'items', 'sepatu', 'layanan',
-        'harga', 'cat', 'status', 'masuk', 'deadline', 'keluar', 'cancelled_at',
+        'harga', 'cat', 'status', 'masuk', 'deadline', 'planned_date',
+        'planned_date_original', 'keluar', 'cancelled_at',
         'payments', 'updated_at', 'customer_token', 'nota_downloaded', 'drop_point'
       ];
       let validStatuses = ['Masuk', 'Dicuci', 'Selesai', 'Diambil', 'Dibatalkan'];
@@ -277,6 +280,8 @@ service cloud.firestore {
              isValidOptionalString(data, 'cat', 500) &&
              isValidOptionalString(data, 'masuk', 64) &&
              isValidOptionalString(data, 'deadline', 20) &&
+             isValidOptionalString(data, 'planned_date', 20) &&
+             isValidOptionalString(data, 'planned_date_original', 20) &&
              isValidOptionalNullableString(data, 'keluar', 64) &&
              isValidOptionalNullableString(data, 'cancelled_at', 64) &&
              isValidOptionalTimestampOrString(data, 'updated_at') &&
@@ -453,7 +458,7 @@ service cloud.firestore {
       ];
       let allowedFields = [
         'id', 'kode', 'nama', 'wa', 'alamat', 'drop_point', 'items', 'harga',
-        'deadline', 'cat', 'pay_choice', 'dp_amount', 'bukti_tf', 'foto_sepatu',
+        'deadline', 'planned_date', 'cat', 'pay_choice', 'dp_amount', 'bukti_tf', 'foto_sepatu',
         'status', 'created_at', 'order_id'
       ];
       return hasRequiredFields(data, requiredFields) &&
@@ -466,6 +471,7 @@ service cloud.firestore {
              data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
              data.harga is number && data.harga >= 0 &&
              isValidString(data.deadline, 1, 20) &&
+             isValidOptionalString(data, 'planned_date', 20) &&
              data.pay_choice in ['later', 'dp', 'full'] &&
              data.dp_amount is number && data.dp_amount >= 0 &&
              data.status == 'Menunggu' &&
@@ -484,7 +490,7 @@ service cloud.firestore {
       ];
       let allowedFields = [
         'id', 'kode', 'nama', 'wa', 'alamat', 'drop_point', 'items', 'harga',
-        'deadline', 'cat', 'pay_choice', 'dp_amount', 'bukti_tf', 'foto_sepatu',
+        'deadline', 'planned_date', 'cat', 'pay_choice', 'dp_amount', 'bukti_tf', 'foto_sepatu',
         'status', 'reject_reason', 'created_at', 'order_id'
       ];
       return hasRequiredFields(data, requiredFields) &&
@@ -497,6 +503,7 @@ service cloud.firestore {
              data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
              data.harga is number && data.harga >= 0 &&
              isValidString(data.deadline, 1, 20) &&
+             isValidOptionalString(data, 'planned_date', 20) &&
              data.pay_choice in ['later', 'dp', 'full'] &&
              data.dp_amount is number && data.dp_amount >= 0 &&
              data.status in ['Menunggu', 'Diterima', 'Ditolak'] &&

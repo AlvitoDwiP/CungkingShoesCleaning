@@ -615,14 +615,14 @@ function showFinalPriceForSelesaiModal(
   };
 }
 
-function showNeedPaymentForSelesaiModal(ord: Order): void {
+function showNeedPaymentForSelesaiModal(ord: Order, isServiceChange = false): void {
   const sisa = orderSisa(ord);
   const waText = buildOrderWaText(
     ord,
     state.settings,
     state.services,
     state.dropPoints,
-    "payment"
+    isServiceChange ? "underpay" : "payment"
   );
   const waUrl = buildWaUrl(ord.wa, waText);
   openModal(
@@ -897,7 +897,7 @@ function showActionModal(id: string): void {
     }
     saveBtn.disabled = true;
     try {
-      await saveOrder({
+      const updatedOrder: Order = {
         ...o,
         nama,
         wa: (document.getElementById("e-wa") as HTMLInputElement).value.trim(),
@@ -907,9 +907,15 @@ function showActionModal(id: string): void {
         sepatu: newItems.map((x) => x.sepatu).join(", "),
         layanan: newItems.map((x) => x.layanan).join(", "),
         harga: total,
-      });
+      };
+      await saveOrder(updatedOrder);
       closeModal();
       toast("Order diperbarui");
+      if (orderSisa(updatedOrder) < 0) {
+        showNeedRefundForSelesaiModal(updatedOrder);
+      } else if (orderSisa(updatedOrder) > 0 && orderDibayar(updatedOrder) > 0) {
+        showNeedPaymentForSelesaiModal(updatedOrder, true);
+      }
     } catch {
       toast("Gagal memperbarui order");
       saveBtn.disabled = false;

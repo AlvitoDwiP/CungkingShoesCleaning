@@ -2,7 +2,8 @@ import { approveBooking, rejectBooking, state } from "../store";
 import type { CustomerBooking, Order, OrderItem, RouteId } from "../types";
 import { focusOrderInList } from "../views/order-list";
 import { orderDibayar, orderItems, orderSisa, orderUrgency } from "../utils/calc";
-import { esc, fmtRupiahInput, parseNum, rp, tglShort } from "../utils/format";
+import { esc, fmtRupiahInput, parseNum, rp, tglShort, ymd } from "../utils/format";
+import { bindDatePicker, renderDatePicker } from "./date-picker";
 import { generateNotaPNG } from "../utils/nota-png";
 import { triggerDownload } from "../utils/report-pdf";
 import { buildOrderWaText, buildWaUrl, prepareNotaPngForWa } from "../utils/wa-templates";
@@ -127,9 +128,11 @@ export function getBagCategoryOptions(): Array<{ nama: string; harga: number }> 
 
 export function showPriceConfirmModal(
   bk: CustomerBooking,
-  onNavigate: (r: RouteId) => void
+  onNavigate: (r: RouteId) => void,
+  initialPlannedDate?: string
 ): void {
   const bagOpts = getBagCategoryOptions();
+  const initDate = initialPlannedDate || bk.planned_date || ymd(new Date());
 
   openModal(
     `
@@ -137,6 +140,12 @@ export function showPriceConfirmModal(
     <p class="muted" style="margin:4px 0 12px;font-size:13px">
       Pesanan <strong>${esc(bk.nama)}</strong> (<span class="mono">${esc(bk.kode)}</span>) membutuhkan penentuan ukuran tas / harga sebelum konfirmasi ke customer.
     </p>
+    <div style="margin-bottom:10px">
+      <label for="prc-date-btn" style="font-size:11.5px;margin-bottom:4px">
+        ${bk.drop_point || bk.alamat.startsWith("Drop:") ? "Jadwal Rencana Drop" : "Jadwal Penjemputan"} (Bisa disesuaikan Admin)
+      </label>
+      ${renderDatePicker({ id: "prc-date", value: initDate, minDate: ymd(new Date()) })}
+    </div>
     ${
       bk.foto_sepatu
         ? `<div style="margin-bottom:10px"><div class="muted" style="font-size:11px;margin-bottom:4px">Foto Barang dari Customer:</div><img src="${bk.foto_sepatu}" alt="Foto Barang" style="max-height:140px;width:auto;border-radius:8px;border:1px solid var(--border-subtle)"></div>`
@@ -217,6 +226,8 @@ export function showPriceConfirmModal(
     };
   });
 
+  bindDatePicker({ id: "prc-date", minDate: ymd(new Date()) }, () => {});
+
   document.getElementById("prc-back")!.onclick = () =>
     showAdminNotificationsModal(onNavigate);
 
@@ -243,7 +254,10 @@ export function showPriceConfirmModal(
     saveBtn.disabled = true;
     saveBtn.textContent = "Memproses...";
     try {
-      const createdOrder = await approveBooking(bk.id, updatedItems);
+      const chosenDate =
+        (document.getElementById("prc-date") as HTMLInputElement | null)?.value ||
+        initDate;
+      const createdOrder = await approveBooking(bk.id, updatedItems, chosenDate);
       toast(`Harga ditetapkan & pesanan ${createdOrder.kode} diterima`);
       await showApprovedNotaAndWaModal(createdOrder);
     } catch (err) {
@@ -359,6 +373,12 @@ export function showAdminNotificationsModal(onNavigate: (r: RouteId) => void): v
                     </div>`
                   : ""
               }
+              <div style="margin-top:8px">
+                <label style="font-size:11px;margin-bottom:3px">
+                  ${b.drop_point || b.alamat.startsWith("Drop:") ? "Jadwal Rencana Drop" : "Jadwal Rencana Jemput"} (Bisa diubah admin)
+                </label>
+                <input type="date" data-bk-date="${b.id}" value="${esc(b.planned_date || ymd(new Date()))}" min="${ymd(new Date())}" style="padding:6px 10px;font-size:12.5px">
+              </div>
               <div class="acts" style="gap:8px;margin-top:8px">
                 <button class="btn sm" data-acc-bk="${b.id}" type="button">Terima &amp; Buat Order</button>
                 <button class="btn danger sm" data-rej-bk="${b.id}" type="button">Tolak</button>
@@ -443,14 +463,16 @@ export function showAdminNotificationsModal(onNavigate: (r: RouteId) => void): v
     btn.onclick = async () => {
       const id = btn.dataset.accBk!;
       const bk = state.bookings.find((x) => x.id === id);
+      const dateInp = document.querySelector<HTMLInputElement>(`[data-bk-date="${id}"]`);
+      const chosenDate = dateInp?.value || bk?.planned_date || ymd(new Date());
       if (bk && bookingNeedsAdminConfirmInput(bk)) {
-        showPriceConfirmModal(bk, onNavigate);
+        showPriceConfirmModal(bk, onNavigate, chosenDate);
         return;
       }
       btn.disabled = true;
       btn.textContent = "Memproses...";
       try {
-        const createdOrder = await approveBooking(id);
+        const createdOrder = await approveBooking(id, undefined, chosenDate);
         toast(`Pesanan ${createdOrder.kode} diterima`);
         await showApprovedNotaAndWaModal(createdOrder);
       } catch (err) {

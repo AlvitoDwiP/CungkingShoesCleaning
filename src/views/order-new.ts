@@ -1,9 +1,10 @@
 import { createOrder, state } from "../store";
 import type { OrderItem, PaymentMethod, RouteId } from "../types";
+import { bindDatePicker, renderDatePicker } from "../ui/date-picker";
 import { toast } from "../ui/toast";
 import { esc, fmtRupiahInput, parseNum, rp, tglShort, ymd } from "../utils/format";
 import type { BookingPrefill } from "../utils/booking-prefill";
-import { calcDeadlineFromStart, orderEstimasiHari } from "../utils/calc";
+import { buildPeriods, calcDeadlineFromStart, orderEstimasiHari } from "../utils/calc";
 import { clearDraft, loadDraft, saveDraft } from "../utils/draft";
 import { showApprovedNotaAndWaModal } from "../ui/notifications";
 
@@ -91,12 +92,29 @@ function createShoeRowHtml(
 
 export function renderOrderNew(): string {
   const firstSvc = state.services.find((s) => s.aktif);
+  const todayStr = ymd(new Date());
   return `
     <div class="page-narrow">
       <div class="sec-head">
         <h2 class="sec-title">Order Sepatu Masuk</h2>
       </div>
       <div class="card">
+        <div class="extra-item-box" style="margin:0 0 14px;padding:12px">
+          <div class="row">
+            <div>
+              <label for="f-masuk-btn">Tanggal Masuk *</label>
+              ${renderDatePicker({ id: "f-masuk", value: todayStr, placeholder: "Pilih tanggal masuk..." })}
+            </div>
+            <div>
+              <label for="f-keluar-btn" id="f-keluar-lbl">Tanggal Keluar (Opsional)</label>
+              ${renderDatePicker({ id: "f-keluar", value: "", placeholder: "Kosongkan jika belum diambil...", allowClear: true })}
+            </div>
+          </div>
+          <div id="f-date-hint" class="muted" style="font-size:12px;margin-top:8px">
+            Default Hari Ini (status <b>Dicuci</b>). Jika memilih periode lalu, Tanggal Keluar wajib diisi &amp; otomatis <b>Diambil (Lunas)</b>.
+          </div>
+        </div>
+
         <label for="f-nama">Nama Pelanggan *</label>
         <input id="f-nama" placeholder="mis. Budi Santoso">
 
@@ -155,17 +173,19 @@ export function renderOrderNew(): string {
               <input id="f-dp" class="mono" inputmode="numeric" value="Rp0">
             </div>
             <div id="f-met-wrap" style="display:none">
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <div id="f-met-grid" style="display:grid;grid-template-columns:1fr;gap:8px">
                 <select id="f-met" aria-label="Metode pembayaran">
                   <option value="Tunai">Tunai</option>
                   <option value="Transfer">Transfer</option>
                   <option value="QRIS">QRIS</option>
                 </select>
-                <select id="f-pemegang" aria-label="Pemegang dana">
-                  <option value="Kas CSC">Kas CSC</option>
-                  <option value="Fajrin">Fajrin</option>
-                  <option value="Ayong">Ayong</option>
-                </select>
+                <div id="f-pemegang-wrap" style="display:none">
+                  <select id="f-pemegang" aria-label="Pemegang dana">
+                    <option value="Kas CSC">Kas CSC</option>
+                    <option value="Fajrin">Fajrin</option>
+                    <option value="Ayong">Ayong</option>
+                  </select>
+                </div>
               </div>
             </div>
           </div>
@@ -204,7 +224,10 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
     const dlLbl = document.getElementById("f-dl-lbl");
     if (dlLbl) {
       const days = orderEstimasiHari(chosenItems, state.services);
-      const dlYmd = calcDeadlineFromStart(ymd(new Date()), days);
+      const startYmd =
+        (document.getElementById("f-masuk") as HTMLInputElement | null)?.value ||
+        ymd(new Date());
+      const dlYmd = calcDeadlineFromStart(startYmd, days);
       dlLbl.textContent = `${tglShort(dlYmd)} (${days} hari)`;
     }
     return sum;
@@ -230,6 +253,76 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
   const alamatInput = document.getElementById("f-alamat") as HTMLInputElement | null;
   const dropSelect = document.getElementById("f-drop") as HTMLSelectElement | null;
   let isDropMode = false;
+
+  const todayYmd = ymd(new Date());
+  const yestDate = new Date();
+  yestDate.setDate(yestDate.getDate() - 1);
+  const yesterdayYmd = ymd(yestDate);
+  const curPeriod = buildPeriods([], state.settings.per_sd, state.settings.per_ed)[0];
+  const curStartYmd = curPeriod ? ymd(curPeriod.a) : todayYmd;
+
+  const keluarLblEl = document.getElementById("f-keluar-lbl");
+  const dateHintEl = document.getElementById("f-date-hint");
+  const pemegangWrapEl = document.getElementById("f-pemegang-wrap");
+  const metGridEl = document.getElementById("f-met-grid");
+
+  const syncDateRules = (autoFillPaid = false) => {
+    const masukVal =
+      (document.getElementById("f-masuk") as HTMLInputElement | null)?.value || todayYmd;
+    const keluarVal =
+      (document.getElementById("f-keluar") as HTMLInputElement | null)?.value || "";
+    const isPastPeriod = masukVal < curStartYmd;
+    const showPemegang = isPastPeriod || Boolean(keluarVal);
+
+    if (pemegangWrapEl) pemegangWrapEl.style.display = showPemegang ? "" : "none";
+    if (metGridEl) metGridEl.style.gridTemplateColumns = showPemegang ? "1fr 1fr" : "1fr";
+
+    if (keluarLblEl) {
+      keluarLblEl.innerHTML = isPastPeriod
+        ? `Tanggal Keluar * <span style="color:var(--coral-ink);font-weight:700">(Wajib periode lalu)</span>`
+        : "Tanggal Keluar (Opsional)";
+    }
+    if (dateHintEl) {
+      if (isPastPeriod) {
+        dateHintEl.innerHTML = `<span style="color:var(--coral-ink);font-weight:600">Periode sebelumnya:</span> Tanggal Keluar wajib diisi agar tercatat sebagai pelunasan (<b>Diambil &amp; Lunas</b>).`;
+      } else if (keluarVal) {
+        dateHintEl.innerHTML = `Tanggal Keluar diisi → Status otomatis <b>Diambil</b> &amp; wajib <b>Lunas</b>.`;
+      } else {
+        dateHintEl.innerHTML = `Default Hari Ini (status <b>Dicuci</b>). Jika memilih periode lalu, Tanggal Keluar wajib diisi &amp; otomatis <b>Diambil (Lunas)</b>.`;
+      }
+    }
+    if (autoFillPaid && (isPastPeriod || keluarVal) && btnFull) {
+      btnFull.click();
+    }
+    calcTotal();
+  };
+
+  bindDatePicker(
+    {
+      id: "f-masuk",
+      placeholder: "Pilih tanggal masuk...",
+      presets: [
+        { label: "Hari Ini", value: todayYmd },
+        { label: "Kemarin", value: yesterdayYmd },
+      ],
+    },
+    () => syncDateRules(true)
+  );
+
+  bindDatePicker(
+    {
+      id: "f-keluar",
+      placeholder: "Kosongkan jika belum diambil...",
+      allowClear: true,
+      getDefaultViewDate: () =>
+        (document.getElementById("f-masuk") as HTMLInputElement | null)?.value ||
+        todayYmd,
+      getMinDate: () =>
+        (document.getElementById("f-masuk") as HTMLInputElement | null)?.value ||
+        "",
+    },
+    () => syncDateRules(true)
+  );
 
   const persistOrderDraft = () => {
     const items: OrderNewDraft["items"] = [];
@@ -466,6 +559,18 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
           : ""
         : (alamatInput?.value.trim() || "");
       const dp = dpEl ? parseNum(dpEl.value) : 0;
+      const masukDate =
+        (document.getElementById("f-masuk") as HTMLInputElement | null)?.value || todayYmd;
+      const keluarDate =
+        (document.getElementById("f-keluar") as HTMLInputElement | null)?.value || "";
+      const isPastPeriod = masukDate < curStartYmd;
+
+      if (isPastPeriod && !keluarDate) {
+        return toast("Order dari periode sebelumnya wajib mengisi Tanggal Keluar agar tercatat lunas");
+      }
+      if (keluarDate && keluarDate < masukDate) {
+        return toast("Tanggal Keluar tidak boleh lebih awal dari Tanggal Masuk");
+      }
 
       if (!nama) return toast("Nama pelanggan wajib diisi");
       if (!wa) return toast("No. WhatsApp wajib diisi");
@@ -500,10 +605,14 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
       if (dp > total) {
         return toast("Pembayaran awal / DP melebihi total harga");
       }
+      if (keluarDate && dp < total) {
+        return toast("Order yang sudah memiliki Tanggal Keluar wajib Lunas");
+      }
 
       saveBtn.disabled = true;
       saveBtn.textContent = "Menyimpan...";
       try {
+        const showPemegang = isPastPeriod || Boolean(keluarDate);
         const created = await createOrder({
           nama,
           wa,
@@ -513,10 +622,18 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
           cat: (document.getElementById("f-cat") as HTMLInputElement).value.trim(),
           dp,
           met: (document.getElementById("f-met") as HTMLSelectElement).value as PaymentMethod,
-          pemegang: (document.getElementById("f-pemegang") as HTMLSelectElement)?.value || "Kas CSC",
+          pemegang: showPemegang
+            ? (document.getElementById("f-pemegang") as HTMLSelectElement)?.value || "Kas CSC"
+            : "Kas CSC",
+          masukDate,
+          keluarDate: keluarDate || null,
         });
         clearDraft(ORDER_NEW_DRAFT_KEY);
-        toast(`Order ${created.kode} masuk tahap Dicuci`);
+        toast(
+          keluarDate
+            ? `Order ${created.kode} tercatat Diambil & Lunas`
+            : `Order ${created.kode} masuk tahap Dicuci`
+        );
         onSaved("list");
         await showApprovedNotaAndWaModal(created, "ORDER MASUK & DICUCI");
       } catch (err) {

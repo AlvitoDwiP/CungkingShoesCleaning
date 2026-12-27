@@ -4,7 +4,7 @@ import { orderDeadline, orderDibayar, orderItems, orderSisa } from "./calc";
 import { rp, tglLong } from "./format";
 import { triggerDownload } from "./report-pdf";
 
-export type WaTemplateMode = "confirm" | "payment" | "ready" | "refund" | "pickup_reminder";
+export type WaTemplateMode = "confirm" | "payment" | "underpay" | "ready" | "refund" | "pickup_reminder";
 
 export function isDropOrder(o: Order): boolean {
   return Boolean(o.drop_point) || o.alamat.startsWith("Drop:");
@@ -68,6 +68,32 @@ export function buildOrderWaText(
       `Kelebihan dana sebesar *${rp(lebih)}* akan kami kembalikan (secara tunai saat ${
         isDrop ? `pengambilan di tempat drop *${detail}*` : "pengantaran"
       }, atau via transfer — silakan kirim nomor rekening Anda di chat ini jika ingin ditransfer). Terima kasih!`,
+    ].join("\n");
+  }
+
+  if (resolvedMode === "underpay") {
+    const targetLabel = isDrop
+      ? `bisa diambil di tempat drop *${detail}*`
+      : `kami antar ke alamat Anda (*${detail}*)`;
+    return [
+      `Halo Kak *${o.nama}*,`,
+      `Pesanan dengan kode *${o.kode}* terdapat *penambahan / perubahan layanan* dan hasil cucian sudah rapi.`,
+      "",
+      itemsText,
+      "",
+      `• Total Terbaru : *${rp(o.harga)}*`,
+      `• Sudah Dibayar : ${rp(dibayar)}`,
+      `• *Kekurangan Pembayaran : ${rp(sisa)}*`,
+      "",
+      `Mohon transfer/lunasi selisih kekurangannya terlebih dahulu sebelum status menjadi *Selesai* dan ${targetLabel}:`,
+      ...(settings.nota_accounts && settings.nota_accounts.length > 0
+        ? settings.nota_accounts
+        : [settings.rekening_bca, settings.rekening_seabank].filter(Boolean)
+      ).map((acc) => `• ${acc}`),
+      `• Tunai saat pengambilan/pengantaran`,
+      "",
+      `Jika ingin melakukan pembayaran melalui *QRIS*, silakan konfirmasi di chat ini, nanti akan kami kirimkan kode QR-nya.`,
+      `Apabila sudah transfer/bayar selisihnya, mohon balas chat ini dengan bukti pembayarannya. Terima kasih!`,
     ].join("\n");
   }
 
@@ -135,11 +161,18 @@ export function buildOrderWaText(
   const bagItems = orderItems(o).filter((x) =>
     x.layanan.toLowerCase().includes("bag deep clean")
   );
+  const scheduleLabel = isDrop ? "Jadwal Rencana Drop" : "Jadwal Penjemputan";
+  const scheduleLine = o.planned_date
+    ? o.planned_date_original && o.planned_date_original !== o.planned_date
+      ? `${scheduleLabel} : *${tglLong(o.planned_date)}* *(disesuaikan admin dari rencana awal ${tglLong(o.planned_date_original)})*`
+      : `${scheduleLabel} : *${tglLong(o.planned_date)}*`
+    : "";
   return [
     `Halo Kak *${o.nama}*, pesanan di *Cungking.ShoesCleaning* sudah kami konfirmasi dan sedang diproses (*Dicuci*)!`,
     "",
     `Kode Pesanan : *${o.kode}*`,
     `Lokasi : ${o.alamat}`,
+    ...(scheduleLine ? [scheduleLine] : []),
     "",
     itemsText,
     ...(bagItems.length
@@ -157,7 +190,7 @@ export function buildOrderWaText(
     `Estimasi Selesai : *${tglLong(dl)}*`,
     "",
     `Pantau progres pesanan Anda kapan saja di:`,
-    `${window.location.origin}/pantau`,
+    `${typeof window !== "undefined" ? window.location.origin : "https://cungkingshoescleaning.vercel.app"}/pantau`,
     "",
     "_Nota gambar terlampir di chat ini._",
   ].join("\n");
