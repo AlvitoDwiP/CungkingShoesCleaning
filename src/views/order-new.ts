@@ -169,7 +169,7 @@ export function renderOrderNew(): string {
               <button type="button" class="pill-tab" id="btn-pay-full">Lunas</button>
             </div>
           </div>
-          <div class="row">
+          <div class="row" id="f-pay-row" style="display:none">
             <div>
               <input id="f-dp" class="mono" inputmode="numeric" value="Rp0">
             </div>
@@ -403,9 +403,11 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
 
   rowsContainer.querySelectorAll(".shoe-row").forEach(bindRow);
 
+  const payRow = document.getElementById("f-pay-row");
   const syncPayUi = () => {
     const dp = dpEl ? parseNum(dpEl.value) : 0;
     const tot = calcTotal();
+    if (payRow) payRow.style.display = dp > 0 ? "" : "none";
     if (metWrap) metWrap.style.display = dp > 0 ? "" : "none";
     btnZero?.classList.toggle("active", dp <= 0);
     btnDp50?.classList.toggle("active", dp > 0 && dp < tot);
