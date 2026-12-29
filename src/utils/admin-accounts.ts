@@ -17,6 +17,7 @@ import {
 import { app, auth, db, isFirebaseConfigured } from "../firebase";
 import { closeModal, openModal } from "../ui/modal";
 import { toast } from "../ui/toast";
+import { setActorLabelMap } from "./activity-log";
 import { esc } from "./format";
 
 export const DEFAULT_OWNER_EMAIL = "owner@example.id";
@@ -190,10 +191,13 @@ export async function listAdminAccounts(): Promise<
       const data = d.data() as { email?: string; label?: string };
       return { email: data.email || d.id, label: data.label };
     });
+    setActorLabelMap(items);
     return items;
   }
   const list = await ensureLocalAccounts();
-  return list.map((a) => ({ email: a.email, label: a.label }));
+  const items = list.map((a) => ({ email: a.email, label: a.label }));
+  setActorLabelMap(items);
+  return items;
 }
 
 export async function removeAdminAccount(email: string): Promise<void> {

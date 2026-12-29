@@ -34,6 +34,7 @@ import { rp, ymd } from "./utils/format";
 import {
   type ActivityLogEntry,
   logActivity,
+  setActorLabelMap,
   syncCloudLogsFromSnapshot,
 } from "./utils/activity-log";
 import { calcHppItemsTotal, getSeedHppItemsForService } from "./utils/hpp-seed";
@@ -628,7 +629,19 @@ export function startSubscriptions(onUpdate: () => void): void {
     () => { }
   );
 
-  unsubs = [u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11];
+  const u12 = onSnapshot(
+    collection(firestore, "admin_users"),
+    (snap) => {
+      const items = snap.docs.map((d) => {
+        const data = d.data() as { email?: string; label?: string };
+        return { email: data.email || d.id, label: data.label };
+      });
+      setActorLabelMap(items);
+    },
+    () => { }
+  );
+
+  unsubs = [u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12];
 }
 
 function sanitizeOrder(o: Order): Order {

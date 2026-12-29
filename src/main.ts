@@ -10,13 +10,19 @@ import { initCustomSelectObserver } from "./ui/custom-select";
 import { initTableScrollObserver } from "./ui/table-scroll";
 import {
   DEFAULT_OWNER_EMAIL,
+  listAdminAccounts,
   showChangePasswordModal,
   showManageAccountsModal,
 } from "./utils/admin-accounts";
 import { confirmModal } from "./ui/modal";
 import { showActivityLogModal } from "./ui/activity-log-modal";
 import { showAdminNotificationsModal } from "./ui/notifications";
-import { initGlobalErrorLogging, logActivity, setLogActor } from "./utils/activity-log";
+import {
+  initGlobalErrorLogging,
+  logActivity,
+  setActorLabelMap,
+  setLogActor,
+} from "./utils/activity-log";
 import { toast } from "./ui/toast";
 import { bindDashboard, renderDashboard } from "./views/dashboard";
 import { bindExpenses, renderExpenses, setExpenseTab } from "./views/expenses";
@@ -736,7 +742,13 @@ if (!isFirebaseConfigured || !auth) {
     if (user) {
       setLogActor(user.email || "");
       if (justLoggedIn) {
-        logActivity("login", "berhasil masuk ke dashboard admin");
+        void listAdminAccounts()
+          .then((items) => setActorLabelMap(items))
+          .catch(() => {})
+          .finally(() => {
+            setLogActor(user.email || "");
+            logActivity("login", "berhasil masuk ke dashboard admin");
+          });
       }
       if (!checkAdminSessionTimeout()) {
         touchAdminSession();

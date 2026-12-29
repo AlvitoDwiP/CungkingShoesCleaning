@@ -25,10 +25,12 @@ const KNOWN_ACTOR_LABELS: Record<string, string> = {
   "owner@example.id": "Owner Utama",
   "fajrin@owner.csc": "Owner Fajrin",
   "ayong@owner.csc": "Owner Ayong",
+  "admin@tech.csc": "Maintenance",
 };
 
 let currentActorEmail = "";
 let currentActorLabel = "";
+let actorLabelCache: Record<string, string> = {};
 let cloudLogs: ActivityLogEntry[] = [];
 let globalListenersReady = false;
 let cloudSyncTimer: number | undefined;
@@ -63,10 +65,25 @@ function writeLocalLogs(entries: ActivityLogEntry[]): void {
   }
 }
 
+export function setActorLabelMap(
+  accounts: Array<{ email?: string; label?: string }>
+): void {
+  const next: Record<string, string> = {};
+  for (const a of accounts) {
+    const email = (a.email || "").trim().toLowerCase();
+    const label = (a.label || "").trim();
+    if (email && label) next[email] = label;
+  }
+  actorLabelCache = next;
+  if (currentActorEmail) {
+    currentActorLabel = resolveActorLabel(currentActorEmail);
+  }
+}
+
 export function resolveActorLabel(email?: string): string {
   const norm = (email || "").trim().toLowerCase();
   if (!norm) return "Sistem";
-  if (KNOWN_ACTOR_LABELS[norm]) return KNOWN_ACTOR_LABELS[norm];
+  if (actorLabelCache[norm]) return actorLabelCache[norm];
 
   if (hasStorage()) {
     try {
@@ -82,6 +99,7 @@ export function resolveActorLabel(email?: string): string {
       // Ignore parse error
     }
   }
+  if (KNOWN_ACTOR_LABELS[norm]) return KNOWN_ACTOR_LABELS[norm];
   return norm.split("@")[0] || norm;
 }
 
