@@ -8,6 +8,7 @@ import { toast } from "../ui/toast";
 import { calcDeadlineFromStart, orderEstimasiHari } from "../utils/calc";
 import { clearDraft, loadDraft, saveDraft } from "../utils/draft";
 import { esc, fmtRupiahInput, parseNum, rp, tglShort, ymd } from "../utils/format";
+import { validateIndonesianWa } from "../utils/booking-prefill";
 import { compressImageToWebP } from "../utils/image-webp";
 
 const BOOKING_DRAFT_KEY = "csc-draft-booking";
@@ -723,7 +724,8 @@ export function bindBooking(
     const catatan = catEl?.value.trim() || "";
 
     if (!nama) return focusInvalidField(namaEl, "Nama Anda wajib diisi");
-    if (!wa) return focusInvalidField(waEl, "No. WhatsApp aktif wajib diisi");
+    const waErr = validateIndonesianWa(wa);
+    if (waErr) return focusInvalidField(waEl, waErr);
     if (isDropMode && !selectedDrop) {
       return focusInvalidField(dropEl, "Pilih titik drop mitra dahulu");
     }

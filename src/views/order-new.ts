@@ -4,7 +4,7 @@ import { bindDatePicker, renderDatePicker } from "../ui/date-picker";
 import { focusInvalidField } from "../ui/form-validate";
 import { toast } from "../ui/toast";
 import { esc, fmtRupiahInput, parseNum, rp, tglShort, ymd } from "../utils/format";
-import type { BookingPrefill } from "../utils/booking-prefill";
+import { validateIndonesianWa, type BookingPrefill } from "../utils/booking-prefill";
 import { buildPeriods, calcDeadlineFromStart, orderEstimasiHari } from "../utils/calc";
 import { clearDraft, loadDraft, saveDraft } from "../utils/draft";
 import { showApprovedNotaAndWaModal } from "../ui/notifications";
@@ -587,9 +587,12 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
         focusInvalidField(namaEl, "Nama pelanggan wajib diisi");
         return;
       }
-      if (!wa) {
-        focusInvalidField(waEl, "No. WhatsApp wajib diisi");
-        return;
+      if (wa !== "-") {
+        const waErr = validateIndonesianWa(wa);
+        if (waErr) {
+          focusInvalidField(waEl, waErr);
+          return;
+        }
       }
       if (isDropMode && !selectedDrop) {
         focusInvalidField(dropSelect, "Pilih titik drop sepatu dahulu");
