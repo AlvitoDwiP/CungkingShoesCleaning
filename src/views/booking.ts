@@ -782,17 +782,37 @@ export function bindBooking(
     };
   };
 
+  const BOOKING_COOLDOWN_MS = 30_000;
+  const BOOKING_LAST_KEY = "csc-booking-last-submit";
+
   const executeSendBooking = async (
     payload: NonNullable<ReturnType<typeof collectAndValidateForm>>,
     bukti?: string,
     fotoSepatu?: string
   ) => {
     try {
+      const lastSubmit = Number(localStorage.getItem(BOOKING_LAST_KEY) || "0");
+      const elapsed = Date.now() - lastSubmit;
+      if (lastSubmit > 0 && elapsed < BOOKING_COOLDOWN_MS) {
+        const waitSec = Math.ceil((BOOKING_COOLDOWN_MS - elapsed) / 1000);
+        toast(`Tunggu ${waitSec} detik sebelum mengirim pesanan lagi`);
+        return;
+      }
+    } catch {
+      // Ignore storage error
+    }
+
+    try {
       const bk = await submitCustomerBooking({
         ...payload,
         ...(bukti ? { bukti_tf: bukti } : {}),
         ...(fotoSepatu ? { foto_sepatu: fotoSepatu } : {}),
       });
+      try {
+        localStorage.setItem(BOOKING_LAST_KEY, String(Date.now()));
+      } catch {
+        // Ignore storage error
+      }
       createdBooking = bk;
       thankYouBooking = bk;
       clearDraft(BOOKING_DRAFT_KEY);

@@ -2,8 +2,8 @@ import { toast } from "./toast";
 
 function resolveVisibleTarget(el: HTMLElement | null): HTMLElement | null {
   if (!el) return null;
-  if (el.tagName === "SELECT" && el.nextElementSibling?.classList.contains("csel-wrap")) {
-    return (el.nextElementSibling.querySelector(".csel-btn") as HTMLElement) || el;
+  if (el.tagName === "SELECT" && el.nextElementSibling?.classList.contains("cs-wrap")) {
+    return (el.nextElementSibling.querySelector(".cs-trigger") as HTMLElement) || el;
   }
   if (el.parentElement?.classList.contains("dp-wrap")) {
     return (el.parentElement.querySelector(".dp-trigger") as HTMLElement) || el;
