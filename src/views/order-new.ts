@@ -328,7 +328,7 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
   const persistOrderDraft = () => {
     const items: OrderNewDraft["items"] = [];
     rowsContainer.querySelectorAll(".shoe-row").forEach((r) => {
-      const xs = r.querySelector(".xs") as HTMLInputElement | null;
+      const xs = r.querySelector("input.xs") as HTMLInputElement | null;
       const xl = r.querySelector(".xl") as HTMLSelectElement | null;
       const xh = r.querySelector(".xh") as HTMLInputElement | null;
       const sw = r.querySelector(".sw-khusus") as HTMLInputElement | null;
@@ -353,7 +353,7 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
   };
 
   const bindRow = (row: Element) => {
-    const xs = row.querySelector(".xs") as HTMLInputElement;
+    const xs = row.querySelector("input.xs") as HTMLInputElement;
     const sel = row.querySelector(".xl") as HTMLSelectElement;
     const hrg = row.querySelector(".xh") as HTMLInputElement;
     const swKhusus = row.querySelector(".sw-khusus") as HTMLInputElement;
@@ -501,7 +501,7 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
         const wrap = document.createElement("div");
         wrap.innerHTML = createShoeRowHtml(idx, it.layanan, it.harga);
         const row = wrap.firstElementChild!;
-        const xs = row.querySelector(".xs") as HTMLInputElement | null;
+        const xs = row.querySelector("input.xs") as HTMLInputElement | null;
         if (xs) xs.value = it.sepatu;
         rowsContainer.appendChild(row);
         bindRow(row);
@@ -533,7 +533,7 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
           const wrap = document.createElement("div");
           wrap.innerHTML = createShoeRowHtml(idx, it.layanan, it.harga);
           const row = wrap.firstElementChild!;
-          const xs = row.querySelector(".xs") as HTMLInputElement | null;
+          const xs = row.querySelector("input.xs") as HTMLInputElement | null;
           const sw = row.querySelector(".sw-khusus") as HTMLInputElement | null;
           const xh = row.querySelector(".xh") as HTMLInputElement | null;
           if (xs) xs.value = it.sepatu || "";
@@ -606,7 +606,7 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
       let invalidSvcEl: HTMLSelectElement | null = null;
       let invalidSvcIdx = 0;
       rowsContainer.querySelectorAll(".shoe-row").forEach((row, idx) => {
-        const sEl = row.querySelector(".xs") as HTMLInputElement | null;
+        const sEl = row.querySelector("input.xs") as HTMLInputElement | null;
         const l = row.querySelector(".xl") as HTMLSelectElement | null;
         const s = sEl?.value.trim() || "";
         const layanan = l?.selectedOptions[0]?.text || "";
