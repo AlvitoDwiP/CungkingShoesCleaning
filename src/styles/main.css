@@ -4929,21 +4929,23 @@ textarea:focus {
   }
 
   .welcome-hero-h1 {
-    display: block;
-    font-size: clamp(30px, 8vw, 37px);
-    line-height: 1.08;
-    margin: 8px 0 10px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+    row-gap: 2px;
+    font-size: clamp(30px, 8.6vw, 38px);
+    line-height: 1.06;
+    margin: 8px 0 12px;
   }
 
-  .welcome-hero-h1 span,
-  .welcome-hero-h1 strong {
-    display: inline-block;
-    margin-right: 0.2em;
+  .welcome-hero-h1 > span:nth-child(3) {
+    flex-basis: 100%;
   }
 
-  .welcome-hero-h1 span:nth-of-type(2) {
-    display: block;
-    margin-right: 0;
+  .welcome-showcase {
+    height: 255px;
+    margin-top: 8px;
   }
 
   .welcome-hero-actions {
