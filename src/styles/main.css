@@ -4928,6 +4928,24 @@ textarea:focus {
     grid-template-columns: repeat(2, 1fr);
   }
 
+  .welcome-hero-h1 {
+    display: block;
+    font-size: clamp(30px, 8vw, 37px);
+    line-height: 1.08;
+    margin: 8px 0 10px;
+  }
+
+  .welcome-hero-h1 span,
+  .welcome-hero-h1 strong {
+    display: inline-block;
+    margin-right: 0.2em;
+  }
+
+  .welcome-hero-h1 span:nth-of-type(2) {
+    display: block;
+    margin-right: 0;
+  }
+
   .welcome-hero-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
