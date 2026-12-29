@@ -1,5 +1,6 @@
 import { deleteDropPoint, saveDropPoint, state } from "../store";
 import type { DropPoint } from "../types";
+import { focusInvalidField } from "../ui/form-validate";
 import { closeModal, confirmModal, openModal } from "../ui/modal";
 import { toast } from "../ui/toast";
 import { esc } from "../utils/format";
@@ -171,9 +172,10 @@ function showDropPointModal(existing?: DropPoint): void {
 
   const saveBtn = document.getElementById("dp-save") as HTMLButtonElement;
   saveBtn.onclick = async () => {
-    const nama = (document.getElementById("dp-nama") as HTMLInputElement).value.trim();
+    const namaEl = document.getElementById("dp-nama") as HTMLInputElement | null;
+    const nama = namaEl?.value.trim() || "";
     if (!nama) {
-      toast("Nama titik drop wajib diisi");
+      focusInvalidField(namaEl, "Nama titik drop wajib diisi");
       return;
     }
     const alamat = (document.getElementById("dp-alamat") as HTMLInputElement).value.trim();

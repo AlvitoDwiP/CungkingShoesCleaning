@@ -1,6 +1,7 @@
 import { createOrder, state } from "../store";
 import type { OrderItem, PaymentMethod, RouteId } from "../types";
 import { bindDatePicker, renderDatePicker } from "../ui/date-picker";
+import { focusInvalidField } from "../ui/form-validate";
 import { toast } from "../ui/toast";
 import { esc, fmtRupiahInput, parseNum, rp, tglShort, ymd } from "../utils/format";
 import type { BookingPrefill } from "../utils/booking-prefill";
@@ -550,8 +551,8 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
   const saveBtn = document.getElementById("btn-save-order") as HTMLButtonElement | null;
   if (saveBtn) {
     saveBtn.onclick = async () => {
-      const nama = (document.getElementById("f-nama") as HTMLInputElement).value.trim();
-      const wa = (document.getElementById("f-wa") as HTMLInputElement).value.trim();
+      const nama = namaEl?.value.trim() || "";
+      const wa = waEl?.value.trim() || "";
       const selectedDrop = dropSelect?.value.trim() || "";
       const alamat = isDropMode
         ? selectedDrop
@@ -559,54 +560,101 @@ export function bindOrderNew(onSaved: (r: RouteId) => void): void {
           : ""
         : (alamatInput?.value.trim() || "");
       const dp = dpEl ? parseNum(dpEl.value) : 0;
-      const masukDate =
-        (document.getElementById("f-masuk") as HTMLInputElement | null)?.value || todayYmd;
-      const keluarDate =
-        (document.getElementById("f-keluar") as HTMLInputElement | null)?.value || "";
+      const masukInput = document.getElementById("f-masuk") as HTMLInputElement | null;
+      const keluarInput = document.getElementById("f-keluar") as HTMLInputElement | null;
+      const masukDate = masukInput?.value || todayYmd;
+      const keluarDate = keluarInput?.value || "";
       const isPastPeriod = masukDate < curStartYmd;
 
       if (isPastPeriod && !keluarDate) {
-        return toast("Order dari periode sebelumnya wajib mengisi Tanggal Keluar agar tercatat lunas");
+        focusInvalidField(
+          keluarInput,
+          "Order dari periode sebelumnya wajib mengisi Tanggal Keluar agar tercatat lunas"
+        );
+        return;
       }
       if (keluarDate && keluarDate < masukDate) {
-        return toast("Tanggal Keluar tidak boleh lebih awal dari Tanggal Masuk");
+        focusInvalidField(
+          keluarInput,
+          "Tanggal Keluar tidak boleh lebih awal dari Tanggal Masuk"
+        );
+        return;
       }
 
-      if (!nama) return toast("Nama pelanggan wajib diisi");
-      if (!wa) return toast("No. WhatsApp wajib diisi");
-      if (isDropMode && !selectedDrop) return toast("Pilih titik drop sepatu dahulu");
-      if (!alamat) return toast("Alamat wajib diisi");
+      if (!nama) {
+        focusInvalidField(namaEl, "Nama pelanggan wajib diisi");
+        return;
+      }
+      if (!wa) {
+        focusInvalidField(waEl, "No. WhatsApp wajib diisi");
+        return;
+      }
+      if (isDropMode && !selectedDrop) {
+        focusInvalidField(dropSelect, "Pilih titik drop sepatu dahulu");
+        return;
+      }
+      if (!alamat) {
+        focusInvalidField(alamatInput, "Alamat wajib diisi");
+        return;
+      }
 
       const items: OrderItem[] = [];
-      let missingShoe = false;
-      rowsContainer.querySelectorAll(".shoe-row").forEach((row) => {
-        const s = (row.querySelector(".xs") as HTMLInputElement).value.trim();
-        const l = row.querySelector(".xl") as HTMLSelectElement;
+      let invalidShoeEl: HTMLInputElement | null = null;
+      let invalidShoeIdx = 0;
+      let invalidSvcEl: HTMLSelectElement | null = null;
+      let invalidSvcIdx = 0;
+      rowsContainer.querySelectorAll(".shoe-row").forEach((row, idx) => {
+        const sEl = row.querySelector(".xs") as HTMLInputElement | null;
+        const l = row.querySelector(".xl") as HTMLSelectElement | null;
+        const s = sEl?.value.trim() || "";
+        const layanan = l?.selectedOptions[0]?.text || "";
         const h = parseNum((row.querySelector(".xh") as HTMLInputElement).value);
-        if (!s) missingShoe = true;
+        if (!s && !invalidShoeEl) {
+          invalidShoeEl = sEl;
+          invalidShoeIdx = idx + 1;
+        }
+        if (!layanan && !invalidSvcEl) {
+          invalidSvcEl = l;
+          invalidSvcIdx = idx + 1;
+        }
         items.push({
           sepatu: s,
-          layanan: l.selectedOptions[0]?.text || "",
+          layanan,
           harga: h,
         });
       });
 
-      if (missingShoe || !items.length) {
-        return toast("Merk / jenis sepatu wajib diisi");
+      if (invalidShoeEl || !items.length) {
+        focusInvalidField(
+          invalidShoeEl,
+          `Merk / jenis Sepatu #${invalidShoeIdx || 1} wajib diisi`
+        );
+        return;
       }
-      if (items.some((x) => !x.layanan)) {
-        return toast("Treatment wajib dipilih");
+      if (invalidSvcEl) {
+        focusInvalidField(
+          invalidSvcEl,
+          `Treatment pada Sepatu #${invalidSvcIdx} wajib dipilih`
+        );
+        return;
       }
 
       const total = items.reduce((a, x) => a + x.harga, 0);
       if (total <= 0) {
-        return toast("Total harga harus lebih dari Rp0 (aktifkan Harga Khusus jika tarif masih Rp0)");
+        const firstPrice = rowsContainer.querySelector(".xh") as HTMLElement | null;
+        focusInvalidField(
+          firstPrice,
+          "Total harga harus lebih dari Rp0 (aktifkan Harga Khusus jika tarif masih Rp0)"
+        );
+        return;
       }
       if (dp > total) {
-        return toast("Pembayaran awal / DP melebihi total harga");
+        focusInvalidField(dpEl, "Pembayaran awal / DP melebihi total harga");
+        return;
       }
       if (keluarDate && dp < total) {
-        return toast("Order yang sudah memiliki Tanggal Keluar wajib Lunas");
+        focusInvalidField(dpEl, "Order yang sudah memiliki Tanggal Keluar wajib Lunas");
+        return;
       }
 
       saveBtn.disabled = true;

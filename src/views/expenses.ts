@@ -8,6 +8,7 @@ import {
   saveService,
   state,
 } from "../store";
+import { focusInvalidField } from "../ui/form-validate";
 import type {
   Expense,
   HppComponentItem,
@@ -564,8 +565,16 @@ export function showExpenseModal(existing?: Expense): void {
       ? existing.reimburse_status
       : "Belum Diganti";
 
-    if (!tanggal || !keterangan || jumlah <= 0) {
-      toast("Isi tanggal, keterangan, dan nominal lebih dari Rp0");
+    if (!tanggal) {
+      focusInvalidField(document.getElementById("ex-tgl"), "Tanggal pengeluaran wajib diisi");
+      return;
+    }
+    if (!keterangan) {
+      focusInvalidField(document.getElementById("ex-ket"), "Keterangan pengeluaran wajib diisi");
+      return;
+    }
+    if (jumlah <= 0) {
+      focusInvalidField(jEl, "Nominal pengeluaran harus lebih dari Rp0");
       return;
     }
 
@@ -637,8 +646,12 @@ export function showInstallmentModal(existing?: InstallmentItem): void {
     const total_bulan = Math.min(600, Math.max(1, Math.round(Number((document.getElementById("cic-tot") as HTMLInputElement).value) || 3)));
     const terbayar_bulan = Math.min(total_bulan, Math.max(0, Math.round(Number((document.getElementById("cic-paid") as HTMLInputElement).value) || 0)));
     const catatan = (document.getElementById("cic-cat") as HTMLInputElement).value.trim();
-    if (!nama || nominal <= 0) {
-      toast("Isi nama barang & nominal cicilan");
+    if (!nama) {
+      focusInvalidField(document.getElementById("cic-nama"), "Nama barang cicilan wajib diisi");
+      return;
+    }
+    if (nominal <= 0) {
+      focusInvalidField(nEl, "Nominal cicilan per bulan harus lebih dari Rp0");
       return;
     }
     saveBtn.disabled = true;
@@ -733,7 +746,7 @@ export function showInvestmentModal(
     const range_harga = (document.getElementById("inv-rng") as HTMLInputElement).value.trim();
     const status = (document.getElementById("inv-st") as HTMLSelectElement).value;
     if (!nama) {
-      toast("Nama produk / alat wajib diisi");
+      focusInvalidField(document.getElementById("inv-nama"), "Nama produk / alat wajib diisi");
       return;
     }
     saveBtn.disabled = true;
@@ -949,9 +962,10 @@ export function bindExpenses(rerender?: () => void): void {
     document.getElementById("hi-cancel")!.onclick = closeModal;
     const saveBtn = document.getElementById("hi-save") as HTMLButtonElement;
     saveBtn.onclick = async () => {
-      const bahan = (document.getElementById("hi-bahan") as HTMLInputElement).value.trim();
+      const bahanEl = document.getElementById("hi-bahan") as HTMLInputElement | null;
+      const bahan = bahanEl?.value.trim() || "";
       if (!bahan) {
-        toast("Nama bahan wajib diisi");
+        focusInvalidField(bahanEl, "Nama bahan wajib diisi");
         return;
       }
       const biaya = parseNum(biayaEl.value);

@@ -1,5 +1,6 @@
 import { deleteService, saveService, state } from "../store";
 import type { Service } from "../types";
+import { focusInvalidField } from "../ui/form-validate";
 import { closeModal, confirmModal, openModal } from "../ui/modal";
 import { toast } from "../ui/toast";
 import { serviceEstimasi } from "../utils/calc";
@@ -197,9 +198,10 @@ export function showServiceModal(existing?: Service): void {
 
   const saveBtn = document.getElementById("sv-save") as HTMLButtonElement;
   saveBtn.onclick = async () => {
-    const nama = (document.getElementById("sv-nama") as HTMLInputElement).value.trim();
+    const namaEl = document.getElementById("sv-nama") as HTMLInputElement | null;
+    const nama = namaEl?.value.trim() || "";
     if (!nama) {
-      toast("Nama layanan wajib diisi");
+      focusInvalidField(namaEl, "Nama layanan wajib diisi");
       return;
     }
     const harga = parseNum(hEl.value);

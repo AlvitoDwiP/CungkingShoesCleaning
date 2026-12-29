@@ -10,6 +10,7 @@ import {
 } from "../store";
 import type { Order, OrderItem, OrderStatus, PaymentMethod } from "../types";
 import { icons } from "../ui/icons";
+import { focusInvalidField } from "../ui/form-validate";
 import { closeModal, confirmModal, openModal } from "../ui/modal";
 import { showStageTransition } from "../ui/stage-loader";
 import { toast } from "../ui/toast";
@@ -587,8 +588,9 @@ function showFinalPriceForSelesaiModal(
       ...it,
       harga: parseNum(inputs[idx]?.value || "0"),
     }));
-    if (newItems.some((x) => x.harga <= 0)) {
-      toast("Semua item wajib diisi harga lebih dari Rp0");
+    const invalidIdx = newItems.findIndex((x) => x.harga <= 0);
+    if (invalidIdx >= 0) {
+      focusInvalidField(inputs[invalidIdx] || null, "Semua item wajib diisi harga lebih dari Rp0");
       return;
     }
     const newTotal = newItems.reduce((a, x) => a + x.harga, 0);
@@ -868,9 +870,10 @@ function showActionModal(id: string): void {
 
   const saveBtn = document.getElementById("e-save") as HTMLButtonElement;
   saveBtn.onclick = async () => {
-    const nama = (document.getElementById("e-nama") as HTMLInputElement).value.trim();
+    const namaEl = document.getElementById("e-nama") as HTMLInputElement | null;
+    const nama = namaEl?.value.trim() || "";
     if (!nama) {
-      toast("Nama pelanggan wajib diisi");
+      focusInvalidField(namaEl, "Nama pelanggan wajib diisi");
       return;
     }
     const newItems: OrderItem[] = [];
@@ -887,12 +890,14 @@ function showActionModal(id: string): void {
       }
     });
     if (!newItems.length) {
-      toast("Minimal 1 sepatu harus diisi");
+      const firstSep = document.querySelector("#e-items .e-sep") as HTMLElement | null;
+      focusInvalidField(firstSep, "Minimal 1 sepatu harus diisi");
       return;
     }
     const total = newItems.reduce((a, x) => a + x.harga, 0);
     if (total < orderDibayar(o)) {
-      toast("Total harga baru tidak boleh lebih kecil dari jumlah yang sudah dibayar");
+      const firstHrg = document.querySelector("#e-items .e-hrg") as HTMLElement | null;
+      focusInvalidField(firstHrg, "Total harga baru tidak boleh lebih kecil dari jumlah yang sudah dibayar");
       return;
     }
     saveBtn.disabled = true;

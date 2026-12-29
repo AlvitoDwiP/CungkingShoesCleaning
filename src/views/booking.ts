@@ -1,6 +1,7 @@
 import { getPublicCatalog, submitCustomerBooking } from "../store";
 import type { BookingPayChoice, CustomerBooking } from "../types";
 import { bindDatePicker, renderDatePicker } from "../ui/date-picker";
+import { focusInvalidField } from "../ui/form-validate";
 import { icons } from "../ui/icons";
 import { showSendingBookingTransition } from "../ui/stage-loader";
 import { toast } from "../ui/toast";
@@ -708,45 +709,45 @@ export function bindBooking(
   let createdBooking: CustomerBooking | null = thankYouBooking;
 
   const collectAndValidateForm = () => {
-    const nama = (document.getElementById("w-nama") as HTMLInputElement).value.trim();
-    const wa = (document.getElementById("w-wa") as HTMLInputElement).value.trim();
+    const namaEl = document.getElementById("w-nama") as HTMLInputElement | null;
+    const waEl = document.getElementById("w-wa") as HTMLInputElement | null;
+    const catEl = document.getElementById("w-cat") as HTMLInputElement | null;
+    const nama = namaEl?.value.trim() || "";
+    const wa = waEl?.value.trim() || "";
     const selectedDrop = dropEl?.value.trim() || "";
     const alamat = isDropMode
       ? selectedDrop
         ? `Drop: ${selectedDrop}`
         : ""
       : (alamatEl?.value.trim() || "");
-    const catatan = (document.getElementById("w-cat") as HTMLInputElement).value.trim();
+    const catatan = catEl?.value.trim() || "";
 
-    if (!nama) {
-      toast("Nama wajib diisi");
-      return null;
-    }
-    if (!wa) {
-      toast("No. WhatsApp aktif wajib diisi");
-      return null;
-    }
+    if (!nama) return focusInvalidField(namaEl, "Nama Anda wajib diisi");
+    if (!wa) return focusInvalidField(waEl, "No. WhatsApp aktif wajib diisi");
     if (isDropMode && !selectedDrop) {
-      toast("Pilih titik drop mitra dahulu");
-      return null;
+      return focusInvalidField(dropEl, "Pilih titik drop mitra dahulu");
     }
-    if (!alamat) {
-      toast("Alamat wajib diisi");
-      return null;
-    }
+    if (!alamat) return focusInvalidField(alamatEl, "Alamat penjemputan wajib diisi");
 
     const items: Array<{ sepatu: string; layanan: string; harga: number }> = [];
-    let missingShoe = false;
-    rowsWrap.querySelectorAll(".shoe-row").forEach((r) => {
-      const sepatu = (r.querySelector(".pub-xs") as HTMLInputElement).value.trim();
+    let invalidShoeEl: HTMLInputElement | null = null;
+    let invalidShoeIdx = 0;
+    rowsWrap.querySelectorAll(".shoe-row").forEach((r, idx) => {
+      const shoeInput = r.querySelector(".pub-xs") as HTMLInputElement | null;
+      const sepatu = shoeInput?.value.trim() || "";
       const info = getRowTreatmentInfo(r);
-      if (!sepatu) missingShoe = true;
+      if (!sepatu && !invalidShoeEl) {
+        invalidShoeEl = shoeInput;
+        invalidShoeIdx = idx + 1;
+      }
       items.push({ sepatu, layanan: info.layanan, harga: info.harga });
     });
 
-    if (missingShoe || !items.length) {
-      toast("Merk / jenis sepatu wajib diisi");
-      return null;
+    if (invalidShoeEl || !items.length) {
+      return focusInvalidField(
+        invalidShoeEl,
+        `Merk / jenis barang pada Item #${invalidShoeIdx || 1} wajib diisi`
+      );
     }
 
     const total = items.reduce((a, x) => a + x.harga, 0);
@@ -754,12 +755,10 @@ export function bindBooking(
     if (payChoice === "dp") {
       dpAmount = dpInput ? parseNum(dpInput.value) : 0;
       if (dpAmount <= 0) {
-        toast("Masukkan nominal DP lebih dari Rp0");
-        return null;
+        return focusInvalidField(dpInput, "Masukkan nominal DP lebih dari Rp0");
       }
       if (total > 0 && dpAmount > total) {
-        toast("Nominal DP melebihi total tagihan");
-        return null;
+        return focusInvalidField(dpInput, "Nominal DP melebihi total tagihan");
       }
     } else if (payChoice === "full") {
       dpAmount = total;
@@ -944,7 +943,7 @@ export function bindBooking(
   if (proofSend) {
     proofSend.onclick = async () => {
       if (payChoice !== "later" && !buktiTfDataUrl) {
-        toast("Wajib mengunggah foto bukti transfer terlebih dahulu");
+        focusInvalidField(buktiPick, "Wajib mengunggah foto bukti transfer terlebih dahulu");
         return;
       }
       const payload = collectAndValidateForm();

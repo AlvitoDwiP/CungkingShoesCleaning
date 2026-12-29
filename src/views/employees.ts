@@ -1,5 +1,6 @@
 import { deleteEmployee, saveEmployee, state } from "../store";
 import type { Employee } from "../types";
+import { focusInvalidField } from "../ui/form-validate";
 import { closeModal, confirmModal, openModal } from "../ui/modal";
 import { toast } from "../ui/toast";
 import { esc, fmtRupiahInput, parseNum, rp } from "../utils/format";
@@ -96,13 +97,20 @@ function showEmployeeModal(existing?: Employee): void {
 
   const saveBtn = document.getElementById("em-save") as HTMLButtonElement;
   saveBtn.onclick = async () => {
-    const nama = (document.getElementById("em-nama") as HTMLInputElement).value.trim();
+    const namaEl = document.getElementById("em-nama") as HTMLInputElement | null;
+    const nama = namaEl?.value.trim() || "";
     const posisi = (document.getElementById("em-pos") as HTMLInputElement).value.trim();
     const gaji_tetap = parseNum(tetapEl.value);
     const aktif = (document.getElementById("em-aktif") as HTMLInputElement).checked;
 
-    if (!nama) return toast("Nama karyawan wajib diisi");
-    if (gaji_tetap <= 0) return toast("Isi nominal gaji lebih dari Rp0");
+    if (!nama) {
+      focusInvalidField(namaEl, "Nama karyawan wajib diisi");
+      return;
+    }
+    if (gaji_tetap <= 0) {
+      focusInvalidField(tetapEl, "Isi nominal gaji lebih dari Rp0");
+      return;
+    }
 
     saveBtn.disabled = true;
     try {
