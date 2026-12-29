@@ -131,6 +131,13 @@ export function showServiceModal(existing?: Service): void {
     </div>
 
     <div style="margin-top:10px">
+      <label for="sv-desc">Caption / Deskripsi (Tampil di Halaman Klien — Opsional)</label>
+      <textarea id="sv-desc" rows="2" maxlength="250" placeholder="mis. Bersih menyeluruh dari luar, dalam, tali, sampai insole.">${esc(
+        existing?.deskripsi || ""
+      )}</textarea>
+    </div>
+
+    <div style="margin-top:10px">
       <label>Gambar Treatment (Halaman Utama Customer — Opsional)</label>
       <input id="sv-img-file" type="file" accept="image/*" style="display:none">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
@@ -218,6 +225,11 @@ export function showServiceModal(existing?: Service): void {
       1,
       Number((document.getElementById("sv-urutan") as HTMLInputElement).value) || 1
     );
+    const deskripsi = (
+      (document.getElementById("sv-desc") as HTMLTextAreaElement | null)?.value || ""
+    )
+      .trim()
+      .slice(0, 250);
     const aktif = (document.getElementById("sv-aktif") as HTMLInputElement).checked;
     const id = existing?.id || `svc_${Date.now()}`;
 
@@ -230,6 +242,7 @@ export function showServiceModal(existing?: Service): void {
         ...(existing?.hpp && existing.hpp > 0 ? { hpp: existing.hpp } : {}),
         estimasi_hari,
         ...(gambarDataUrl ? { gambar: gambarDataUrl } : {}),
+        ...(deskripsi ? { deskripsi } : {}),
         aktif,
         urutan,
       });

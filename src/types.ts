@@ -79,6 +79,7 @@ export interface Service {
   hpp_items?: HppComponentItem[];
   estimasi_hari?: number;
   gambar?: string;
+  deskripsi?: string;
   aktif: boolean;
   urutan: number;
 }
@@ -166,6 +167,7 @@ export interface PublicCatalog {
     harga: number;
     estimasi_hari: number;
     gambar?: string;
+    deskripsi?: string;
   }>;
   dropPoints: Array<{
     id: string;

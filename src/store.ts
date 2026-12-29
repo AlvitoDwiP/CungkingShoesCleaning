@@ -258,6 +258,7 @@ export function getPublicCatalog(): PublicCatalog {
           harga: s.harga,
           estimasi_hari: serviceEstimasi(s),
           ...(s.gambar ? { gambar: s.gambar } : {}),
+          ...(s.deskripsi ? { deskripsi: s.deskripsi } : {}),
         })),
       dropPoints: state.dropPoints
         .filter((d) => d.aktif)

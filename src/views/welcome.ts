@@ -9,23 +9,58 @@ import {
 
 let showAllServices = false;
 
-function serviceTag(nama: string, est: number): string {
-  const n = nama.toLowerCase();
-  if (n.includes("fast")) return `KILAT · ${est} HARI`;
-  if (n.includes("repaint")) return `RESTORASI · ${est} HARI`;
-  if (n.includes("unyellow")) return `PERAWATAN · ${est} HARI`;
-  if (n.includes("reglue")) return `REPARASI · ${est} HARI`;
-  return `ANDALAN · ${est} HARI`;
+function serviceTag(_nama: string, est: number): string {
+  return `${est} HARI`;
 }
 
 function serviceDesc(nama: string): string {
   const n = nama.toLowerCase();
-  if (n.includes("fast")) return "Cuci cepat bagian luar dan midsole, siap pakai lagi.";
-  if (n.includes("deep")) return "Bersih menyeluruh dari luar, dalam, tali, sampai insole.";
-  if (n.includes("unyellow")) return "Hilangkan noda kuning di midsole biar cerah lagi.";
-  if (n.includes("repaint")) return "Cat ulang warna pudar pakai cat khusus sepatu.";
-  if (n.includes("reglue")) return "Lem ulang sol yang lepas supaya rekat kuat lagi.";
-  return "Perawatan khusus menyesuaikan bahan sepatu.";
+  if (n.includes("unyellow") && n.includes("deep")) {
+    return "Paket cuci menyeluruh sekaligus hilangkan noda kuning di midsole agar tampak cerah kembali.";
+  }
+  if (n.includes("unyellow")) {
+    return "Perawatan khusus untuk memudarkan noda kuning pada sol dan midsole supaya kembali cerah.";
+  }
+  if (n.includes("suede")) {
+    return "Cuci khusus bahan suede yang lembut tanpa merusak tekstur beludru dan warnanya.";
+  }
+  if (n.includes("leather")) {
+    return "Perawatan bahan kulit agar bersih, tetap lentur, dan terjaga kilau alaminya.";
+  }
+  if (n.includes("slipper") || n.includes("flat")) {
+    return "Pembersihan lembut untuk sandal dan flat shoes agar nyaman, bersih, dan bebas bau.";
+  }
+  if (n.includes("big shoes")) {
+    return "Cuci menyeluruh untuk sepatu ukuran besar, boots, atau safety shoes hingga ke sela sol.";
+  }
+  if (n.includes("topi")) {
+    return "Pembersihan topi menyeluruh dengan menjaga bentuk dan warna agar tetap rapi saat dipakai.";
+  }
+  if (n.includes("xl bag") || n.includes("xl ")) {
+    return "Pembersihan ekstra untuk tas berukuran besar seperti carrier gunung maupun koper kabin.";
+  }
+  if (n.includes("l bag") || (n.includes("bag") && n.startsWith("l "))) {
+    return "Perawatan cuci menyeluruh untuk backpack, ransel harian, maupun tote bag kesayangan.";
+  }
+  if (n.includes("m bag") || n.includes("bag")) {
+    return "Cuci bersih untuk tas kecil seperti sling bag atau waist bag agar segar dan bebas noda.";
+  }
+  if (n.includes("reglue minor")) {
+    return "Perbaikan lem ringan pada bagian sol atau ujung sepatu yang mulai terbuka agar kuat lagi.";
+  }
+  if (n.includes("reglue")) {
+    return "Lem ulang sol secara menyeluruh sekaligus cuci bersih supaya sepatu kembali kokoh dan rapi.";
+  }
+  if (n.includes("fast")) {
+    return "Pembersihan kilat bagian luar dan midsole dalam 1 hari, siap langsung dipakai lagi.";
+  }
+  if (n.includes("deep")) {
+    return "Cuci menyeluruh dari bagian luar, dalam, tali, sampai insole biar bersih dan wangi lagi.";
+  }
+  if (n.includes("repaint")) {
+    return "Pengecatan ulang warna sepatu yang mulai pudar memakai cat khusus agar tampak segar lagi.";
+  }
+  return "Perawatan menyeluruh yang disesuaikan dengan bahan barang Anda agar bersih dan terawat.";
 }
 
 export function renderWelcome(): string {
@@ -76,8 +111,13 @@ export function renderWelcome(): string {
                 <a class="w-btn-outline" href="#layanan-kami">LIHAT TREATMENT ${icons.arrowUpRight()}</a>
               </div>
               <div class="welcome-track-box ws-anim-in" style="--d:250ms">
-                <input id="w-hero-track-kode" class="mono" placeholder="Masukkan kode pesanan" aria-label="Masukkan kode pesanan">
-                <button class="btn w-btn-lime" id="w-hero-track-btn" type="button">Pantau Pesanan</button>
+                <input id="w-hero-track-kode" class="mono" placeholder="Masukkan kode pesanan..." aria-label="Masukkan kode pesanan">
+                <button class="btn w-btn-lime w-track-icon-btn" id="w-hero-track-btn" type="button" aria-label="Pantau Pesanan" title="Pantau Pesanan">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"/>
+                    <path d="M21 21l-4.35-4.35"/>
+                  </svg>
+                </button>
               </div>
             </div>
 
@@ -147,7 +187,7 @@ export function renderWelcome(): string {
                   </div>
                   <div class="ws-svc-tag">${serviceTag(s.nama, s.estimasi_hari)}</div>
                   <h3 class="ws-svc-name">${esc(s.nama.toUpperCase())}</h3>
-                  <p class="ws-svc-desc">${serviceDesc(s.nama)}</p>
+                  <p class="ws-svc-desc">${esc(s.deskripsi || serviceDesc(s.nama))}</p>
                 </article>
               `
                 )
