@@ -88,8 +88,11 @@ service cloud.firestore {
     //   - id, updated_at: string | timestamp (optional, bounded)
     //
     // Collection: settings
-    // Document ID: {settingId}
-    // Fields:
+    // Document ID: {settingId} (global, etc.) and `activity_logs`
+    // Fields for `activity_logs`:
+    //   - entries: list (required, <= 50 items)
+    //   - updated_at: string (1..40 chars) | timestamp (required)
+    // Fields for {settingId} (global, etc.):
     //   - per_sd: int (required, 1..28)
     //   - per_ed: int (required, 1..28)
     //   - bagi_bahan: number (required, 0..100)
@@ -436,6 +439,13 @@ service cloud.firestore {
              (!('nota_socials' in data) || (data.nota_socials is list && data.nota_socials.size() <= 10));
     }
 
+    function isValidActivityLogs(data) {
+      return hasRequiredFields(data, ['entries', 'updated_at']) &&
+             hasOnlyAllowedFields(data, ['entries', 'updated_at']) &&
+             data.entries is list && data.entries.size() <= 50 &&
+             (data.updated_at is timestamp || isValidString(data.updated_at, 1, 40));
+    }
+
     function isValidPublicCatalog(data) {
       return hasRequiredFields(data, [
                'services', 'dropPoints', 'wa_admin',
@@ -692,11 +702,18 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
-    match /settings/{settingId} {
+    match /settings/activity_logs {
       allow read: if isOwner();
-      allow create: if isOwner() && isValidSettings(request.resource.data);
-      allow update: if isOwner() && isValidSettings(request.resource.data);
+      allow create: if isOwner() && isValidActivityLogs(request.resource.data);
+      allow update: if isOwner() && isValidActivityLogs(request.resource.data);
       allow delete: if isOwner();
+    }
+
+    match /settings/{settingId} {
+      allow read: if isOwner() && settingId != 'activity_logs';
+      allow create: if isOwner() && settingId != 'activity_logs' && isValidSettings(request.resource.data);
+      allow update: if isOwner() && settingId != 'activity_logs' && isValidSettings(request.resource.data);
+      allow delete: if isOwner() && settingId != 'activity_logs';
     }
 
     match /public/{docId} {

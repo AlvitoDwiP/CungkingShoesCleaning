@@ -1,6 +1,7 @@
 import { state } from "../store";
 import type { RouteId } from "../types";
 import { rp, tglShort, ymd } from "../utils/format";
+import { getUnreadErrorCount } from "../utils/activity-log";
 import { getReportTab } from "../views/reports";
 import { getMasterTab } from "../views/settings";
 import { icons } from "./icons";
@@ -133,6 +134,15 @@ export function renderShell(
               </button>
               <button class="btn sec sm full" id="btn-manage-acc-top" type="button" role="menuitem" style="margin-bottom:6px">
                 <span>Tambah / Kelola Akun</span>
+              </button>
+              <button class="btn sec sm full" id="btn-activity-log-top" type="button" role="menuitem" style="margin-bottom:6px;justify-content:space-between">
+                <span>Riwayat &amp; Log Error</span>
+                ${(() => {
+                  const errCnt = getUnreadErrorCount();
+                  return errCnt > 0
+                    ? `<span class="log-unread-pill mono">${errCnt > 99 ? "99+" : errCnt}</span>`
+                    : "";
+                })()}
               </button>
               <button class="btn danger sm full" id="btn-logout-top" type="button" role="menuitem">
                 ${icons.logout()}

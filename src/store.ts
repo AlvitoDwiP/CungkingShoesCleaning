@@ -30,7 +30,12 @@ import type {
   Settings,
 } from "./types";
 import { ORDER_FLOW, calcDeadlineFromStart, orderDeadline, orderDibayar, orderEstimasiHari, orderItems, orderSisa, serviceEstimasi } from "./utils/calc";
-import { ymd } from "./utils/format";
+import { rp, ymd } from "./utils/format";
+import {
+  type ActivityLogEntry,
+  logActivity,
+  syncCloudLogsFromSnapshot,
+} from "./utils/activity-log";
 import { calcHppItemsTotal, getSeedHppItemsForService } from "./utils/hpp-seed";
 import {
   SPREADSHEET_EXPENSES,
@@ -609,7 +614,21 @@ export function startSubscriptions(onUpdate: () => void): void {
     () => { }
   );
 
-  unsubs = [u1, u2, u3, u4, u5, u6, u7, u8, u9, u10];
+  const u11 = onSnapshot(
+    doc(firestore, "settings", "activity_logs"),
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() as { entries?: ActivityLogEntry[] };
+        if (Array.isArray(data?.entries)) {
+          syncCloudLogsFromSnapshot(data.entries);
+        }
+      }
+      onUpdate();
+    },
+    () => { }
+  );
+
+  unsubs = [u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11];
 }
 
 function sanitizeOrder(o: Order): Order {
@@ -718,6 +737,10 @@ export async function createOrder(input: {
     writeLS(LS_KEYS.orders, state.orders);
     writeOrderTrackingLS(order);
     notifyLocal();
+    logActivity(
+      "add_order",
+      `sukses melakukan add order ${order.kode} (${order.nama} · ${rp(order.harga)})`
+    );
     return order;
   }
 
@@ -738,6 +761,10 @@ export async function createOrder(input: {
       tx.set(orderRef, order);
       return order;
     });
+    logActivity(
+      "add_order",
+      `sukses melakukan add order ${created.kode} (${created.nama} · ${rp(created.harga)})`
+    );
     return created;
   } catch {
     // Offline fallback: Firestore persistentLocalCache queues setDoc until online
@@ -746,11 +773,18 @@ export async function createOrder(input: {
       kode: `${prefix}X${String(now.getTime()).slice(-3)}`,
     };
     await setDoc(orderRef, fallbackOrder);
+    logActivity(
+      "add_order",
+      `sukses melakukan add order ${fallbackOrder.kode} (${fallbackOrder.nama} · offline queue)`
+    );
     return fallbackOrder;
   }
 }
 
-export async function saveOrder(order: Order): Promise<void> {
+export async function saveOrder(
+  order: Order,
+  opts?: { skipLog?: boolean }
+): Promise<void> {
   const clean = sanitizeOrder(order);
   if (!db) {
     const idx = state.orders.findIndex((x) => x.id === clean.id);
@@ -759,10 +793,16 @@ export async function saveOrder(order: Order): Promise<void> {
     writeLS(LS_KEYS.orders, state.orders);
     writeOrderTrackingLS(clean);
     notifyLocal();
+    if (!opts?.skipLog) {
+      logActivity("edit_order", `mengubah data order ${clean.kode} (${clean.nama})`);
+    }
     return;
   }
   await setDoc(doc(db, "orders", clean.id), clean);
   void syncOrderTrackingFirestore(clean);
+  if (!opts?.skipLog) {
+    logActivity("edit_order", `mengubah data order ${clean.kode} (${clean.nama})`);
+  }
 }
 
 export async function advanceOrderStatus(id: string): Promise<string> {
@@ -784,14 +824,18 @@ export async function advanceOrderStatus(id: string): Promise<string> {
     status: next,
     keluar: next === "Diambil" ? new Date().toISOString() : cur.keluar,
   };
-  await saveOrder(updated);
+  await saveOrder(updated, { skipLog: true });
+  logActivity(
+    "update_status",
+    `mengubah status order ${cur.kode} (${cur.nama}) → ${next}`
+  );
   return next;
 }
 
 export async function markNotaDownloaded(id: string): Promise<void> {
   const cur = state.orders.find((x) => x.id === id);
   if (!cur || cur.nota_downloaded) return;
-  await saveOrder({ ...cur, nota_downloaded: true });
+  await saveOrder({ ...cur, nota_downloaded: true }, { skipLog: true });
 }
 
 export async function addOrderPayment(id: string, p: Payment): Promise<void> {
@@ -800,10 +844,17 @@ export async function addOrderPayment(id: string, p: Payment): Promise<void> {
   if (p.jml <= 0 || p.jml > orderSisa(cur)) {
     throw new Error("Jumlah pembayaran tidak valid");
   }
-  await saveOrder({
-    ...cur,
-    payments: [...(cur.payments || []), p],
-  });
+  await saveOrder(
+    {
+      ...cur,
+      payments: [...(cur.payments || []), p],
+    },
+    { skipLog: true }
+  );
+  logActivity(
+    "add_payment",
+    `mencatat pembayaran ${rp(p.jml)} (${p.met}) untuk order ${cur.kode}`
+  );
 }
 
 export async function refundOrderPayment(id: string, p: Payment): Promise<void> {
@@ -813,30 +864,50 @@ export async function refundOrderPayment(id: string, p: Payment): Promise<void> 
   if (p.jml <= 0 || p.jml > overpaid) {
     throw new Error("Jumlah pengembalian tidak valid");
   }
-  await saveOrder({
-    ...cur,
-    payments: [...(cur.payments || []), { ...p, jml: -Math.abs(p.jml) }],
-  });
+  await saveOrder(
+    {
+      ...cur,
+      payments: [...(cur.payments || []), { ...p, jml: -Math.abs(p.jml) }],
+    },
+    { skipLog: true }
+  );
+  logActivity(
+    "refund_payment",
+    `mencatat pengembalian dana ${rp(p.jml)} untuk order ${cur.kode}`
+  );
 }
 
 export async function cancelOrder(id: string): Promise<void> {
   const cur = state.orders.find((x) => x.id === id);
   if (!cur) throw new Error("Order tidak ditemukan");
-  await saveOrder({
-    ...cur,
-    status: "Dibatalkan",
-    cancelled_at: new Date().toISOString(),
-  });
+  await saveOrder(
+    {
+      ...cur,
+      status: "Dibatalkan",
+      cancelled_at: new Date().toISOString(),
+    },
+    { skipLog: true }
+  );
+  logActivity("cancel_order", `membatalkan order ${cur.kode} (${cur.nama})`);
 }
 
 export async function deleteOrder(id: string): Promise<void> {
+  const cur = state.orders.find((x) => x.id === id);
   if (!db) {
     state.orders = state.orders.filter((x) => x.id !== id);
     writeLS(LS_KEYS.orders, state.orders);
     notifyLocal();
+    logActivity(
+      "delete_order",
+      `menghapus order ${cur?.kode || id}${cur ? ` (${cur.nama})` : ""}`
+    );
     return;
   }
   await deleteDoc(doc(db, "orders", id));
+  logActivity(
+    "delete_order",
+    `menghapus order ${cur?.kode || id}${cur ? ` (${cur.nama})` : ""}`
+  );
 }
 
 export async function saveService(svc: Service): Promise<void> {
@@ -872,19 +943,24 @@ export async function saveExpense(exp: Expense): Promise<void> {
     state.expenses.sort((a, b) => b.tanggal.localeCompare(a.tanggal));
     writeLS(LS_KEYS.expenses, state.expenses);
     notifyLocal();
+    logActivity("save_expense", `mencatat pengeluaran ${exp.keterangan} (${rp(exp.jumlah)})`);
     return;
   }
   await setDoc(doc(db, "expenses", exp.id), exp);
+  logActivity("save_expense", `mencatat pengeluaran ${exp.keterangan} (${rp(exp.jumlah)})`);
 }
 
 export async function deleteExpense(id: string): Promise<void> {
+  const cur = state.expenses.find((x) => x.id === id);
   if (!db) {
     state.expenses = state.expenses.filter((x) => x.id !== id);
     writeLS(LS_KEYS.expenses, state.expenses);
     notifyLocal();
+    logActivity("delete_expense", `menghapus pengeluaran ${cur?.keterangan || id}`);
     return;
   }
   await deleteDoc(doc(db, "expenses", id));
+  logActivity("delete_expense", `menghapus pengeluaran ${cur?.keterangan || id}`);
 }
 
 export async function saveInstallment(item: InstallmentItem): Promise<void> {
@@ -1030,9 +1106,11 @@ export async function togglePayrollDone(
     state.payroll = { ...state.payroll, [key]: next };
     writeLS(LS_KEYS.payroll, state.payroll);
     notifyLocal();
+    logActivity("close_book", `melakukan tutup buku periode ${key}`);
     return;
   }
   await setDoc(doc(db, "payroll", `p_${key}`), next);
+  logActivity("close_book", `melakukan tutup buku periode ${key}`);
 }
 
 export async function closePeriodBook(
@@ -1056,9 +1134,11 @@ export async function closePeriodBook(
     state.payroll = { ...state.payroll, [key]: next };
     writeLS(LS_KEYS.payroll, state.payroll);
     notifyLocal();
+    logActivity("close_book", `melakukan tutup buku periode ${key}`);
     return;
   }
   await setDoc(doc(db, "payroll", `p_${key}`), next);
+  logActivity("close_book", `melakukan tutup buku periode ${key}`);
 }
 
 export async function saveEmployee(emp: Employee): Promise<void> {
@@ -1114,10 +1194,12 @@ export async function saveSettings(s: Settings): Promise<void> {
     state.settings = s;
     writeLS(LS_KEYS.settings, s);
     notifyLocal();
+    logActivity("save_settings", "memperbarui pengaturan aplikasi");
     return;
   }
   await setDoc(doc(db, "settings", "global"), s);
   void syncPublicCatalog();
+  logActivity("save_settings", "memperbarui pengaturan aplikasi");
 }
 
 export async function importOrdersBatch(orders: Order[]): Promise<number> {
@@ -1126,6 +1208,7 @@ export async function importOrdersBatch(orders: Order[]): Promise<number> {
     state.orders = [...cleanOrders, ...state.orders];
     writeLS(LS_KEYS.orders, state.orders);
     notifyLocal();
+    logActivity("import_orders", `mengimpor ${cleanOrders.length} order`);
     return cleanOrders.length;
   }
   const firestore = db;
@@ -1139,6 +1222,7 @@ export async function importOrdersBatch(orders: Order[]): Promise<number> {
     });
     await batch.commit();
   }
+  logActivity("import_orders", `mengimpor ${count} order`);
   return count;
 }
 
@@ -1388,6 +1472,7 @@ export async function approveBooking(
     pushDevSync({ action: "sync_bookings", bookings: state.bookings });
     pushDevSync({ action: "sync_tracking", tracking: buildTrackingFromOrder(order) });
     notifyLocal();
+    logActivity("approve_booking", `menyetujui booking ${order.kode} (${order.nama})`);
     return order;
   }
 
@@ -1400,6 +1485,7 @@ export async function approveBooking(
   });
   await syncOrderTrackingFirestore(order);
   void cleanupFifoBuktiFirestore();
+  logActivity("approve_booking", `menyetujui booking ${order.kode} (${order.nama})`);
   return order;
 }
 

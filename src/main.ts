@@ -14,7 +14,9 @@ import {
   showManageAccountsModal,
 } from "./utils/admin-accounts";
 import { confirmModal } from "./ui/modal";
+import { showActivityLogModal } from "./ui/activity-log-modal";
 import { showAdminNotificationsModal } from "./ui/notifications";
+import { initGlobalErrorLogging, logActivity, setLogActor } from "./utils/activity-log";
 import { toast } from "./ui/toast";
 import { bindDashboard, renderDashboard } from "./views/dashboard";
 import { bindExpenses, renderExpenses, setExpenseTab } from "./views/expenses";
@@ -383,6 +385,8 @@ function render(): void {
         (enteredEmail) => {
           localAdminAuthed = true;
           localAdminEmail = enteredEmail || DEFAULT_OWNER_EMAIL;
+          setLogActor(localAdminEmail);
+          logActivity("login", "berhasil masuk ke dashboard admin");
           try {
             localStorage.setItem(LS_ADMIN_AUTH, "1");
             localStorage.setItem(LS_ADMIN_EMAIL, localAdminEmail);
@@ -426,6 +430,7 @@ function render(): void {
   }
 
   const activeEmail = currentUser?.email || localAdminEmail || DEFAULT_OWNER_EMAIL;
+  setLogActor(activeEmail);
 
   root.innerHTML = renderShell(
     route,
@@ -458,6 +463,10 @@ function render(): void {
   const manageAccBtn = document.getElementById("btn-manage-acc-top");
   if (manageAccBtn) {
     manageAccBtn.onclick = () => showManageAccountsModal(activeEmail);
+  }
+  const activityLogBtn = document.getElementById("btn-activity-log-top");
+  if (activityLogBtn) {
+    activityLogBtn.onclick = () => showActivityLogModal(() => render());
   }
 
   // Bind shell controls
@@ -702,6 +711,8 @@ let lastTouchBeat = 0;
   );
 });
 
+initGlobalErrorLogging();
+
 if (!isFirebaseConfigured || !auth) {
   startSubscriptions(render);
 } else {
@@ -723,6 +734,10 @@ if (!isFirebaseConfigured || !auth) {
     wasFirebaseAuthed = Boolean(user);
     currentUser = user;
     if (user) {
+      setLogActor(user.email || "");
+      if (justLoggedIn) {
+        logActivity("login", "berhasil masuk ke dashboard admin");
+      }
       if (!checkAdminSessionTimeout()) {
         touchAdminSession();
         if (justLoggedIn && route === "login") {

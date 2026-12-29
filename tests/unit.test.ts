@@ -51,6 +51,16 @@ import {
   getEffectiveHppItems,
   getSeedHppItemsForService,
 } from "../src/utils/hpp-seed.ts";
+import {
+  clearAllLogs,
+  getActivityLogs,
+  getCloudLogCount,
+  logError,
+  MAX_CLOUD_LOGS,
+  MAX_LOCAL_LOGS,
+  pushLog,
+  setLogActor,
+} from "../src/utils/activity-log.ts";
 import { buildOrderWaText } from "../src/utils/wa-templates.ts";
 
 describe("Unit Tests: Business Logic, HPP, WA Templates, Auth & Store", () => {
@@ -266,5 +276,39 @@ describe("Unit Tests: Business Logic, HPP, WA Templates, Auth & Store", () => {
     assert.equal(await verifyLocalLogin("owner@example.id", "Baru#2026"), "owner@example.id");
     await createAdminAccount("kasir2@cungking.id", "Kasir#123", "Kasir 2");
     assert.equal(await verifyLocalLogin("kasir2@cungking.id", "Kasir#123"), "kasir2@cungking.id");
+  });
+
+  test("7. FIFO Activity & Error Log (Hybrid Local + Cloud)", async () => {
+    mem.clear();
+    await clearAllLogs();
+    setLogActor("fajrin@owner.csc");
+
+    await createOrder({
+      nama: "Pelanggan Log",
+      wa: "081234567890",
+      alamat: "Jl. Melati",
+      items: [{ sepatu: "Nike", layanan: "Deep Clean", harga: 35000 }],
+      cat: "",
+      dp: 35000,
+      met: "Tunai",
+    });
+
+    logError("test_error", new Error("Simulasi gagal koneksi"), "Simpan Order");
+
+    const initialLogs = getActivityLogs();
+    assert.ok(initialLogs.some((l) => l.message.includes("Owner Fajrin sukses melakukan add order")));
+    assert.ok(initialLogs.some((l) => l.level === "error" && l.message.includes("Simulasi gagal koneksi")));
+
+    // Verify FIFO eviction past MAX_LOCAL_LOGS and MAX_CLOUD_LOGS
+    for (let i = 0; i < MAX_LOCAL_LOGS + 15; i++) {
+      pushLog({
+        level: "info",
+        action: `bulk_${i}`,
+        message: `Aktivitas ke-${i}`,
+        cloud: true,
+      });
+    }
+    assert.equal(getActivityLogs().length, MAX_LOCAL_LOGS);
+    assert.equal(getCloudLogCount(), MAX_CLOUD_LOGS);
   });
 });

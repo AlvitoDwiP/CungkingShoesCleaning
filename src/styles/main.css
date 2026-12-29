@@ -575,6 +575,123 @@ button:active:not(:disabled) {
   word-break: break-all;
 }
 
+.log-unread-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.log-toolbar {
+  margin: 12px 0 10px;
+}
+
+.log-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.log-list-wrap {
+  max-height: 52vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.log-item {
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-alt);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.log-item.error {
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.log-item-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.log-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+}
+
+.log-badge.info {
+  background: rgba(34, 197, 94, 0.14);
+  color: #16a34a;
+}
+
+.log-badge.warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+}
+
+.log-badge.err {
+  background: rgba(239, 68, 68, 0.16);
+  color: var(--danger);
+}
+
+.log-actor {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.log-time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.log-msg {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.log-detail {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.log-detail summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.log-detail pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 11px;
+}
+
 .page-nav-bar {
   display: flex;
   align-items: center;
