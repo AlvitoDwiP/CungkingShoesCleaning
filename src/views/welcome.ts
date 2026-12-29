@@ -297,6 +297,54 @@ export function bindWelcome(
         submitTrack();
       }
     };
+
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const phrases = [
+        "Masukkan kode pesanan...",
+        "Contoh: CSC-261229-001",
+        "Cek status cucianmu di sini...",
+      ];
+      let pIdx = 0;
+      let cIdx = 0;
+      let deleting = false;
+      let timerId = 0;
+
+      const tick = () => {
+        if (!document.body.contains(trackInp)) return;
+        if (document.activeElement === trackInp || trackInp.value.trim()) {
+          trackInp.placeholder = "Masukkan kode pesanan...";
+          timerId = window.setTimeout(tick, 500);
+          return;
+        }
+        const cur = phrases[pIdx];
+        if (!deleting) {
+          cIdx++;
+          trackInp.placeholder = `${cur.slice(0, cIdx)}|`;
+          if (cIdx >= cur.length) {
+            deleting = true;
+            timerId = window.setTimeout(tick, 1700);
+          } else {
+            timerId = window.setTimeout(tick, 68);
+          }
+        } else {
+          cIdx--;
+          trackInp.placeholder = cIdx > 0 ? `${cur.slice(0, cIdx)}|` : "|";
+          if (cIdx <= 0) {
+            deleting = false;
+            pIdx = (pIdx + 1) % phrases.length;
+            timerId = window.setTimeout(tick, 360);
+          } else {
+            timerId = window.setTimeout(tick, 34);
+          }
+        }
+      };
+
+      timerId = window.setTimeout(tick, 550);
+      trackInp.addEventListener("focus", () => {
+        trackInp.placeholder = "Masukkan kode pesanan...";
+      });
+      void timerId;
+    }
   }
 
   const fabBookBtn = document.getElementById("w-fab-booking");
